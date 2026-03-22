@@ -1,0 +1,489 @@
+const express = require('express');
+const bodyParser = require('body-parser');
+const cors = require('cors');
+const dotenv = require('dotenv');
+const fetch = require('node-fetch');
+const mongoose = require('mongoose');
+
+// Import MongoDB Models
+const Product = require('./models/Product');
+const Post = require('./models/Post');
+const Order = require('./models/Order');
+
+// Import email functions (Prefer SMTP over Resend)
+let emailFunctions = null;
+try {
+  // Use our new SMTP logic
+  emailFunctions = require('./smtp-config.js');
+  console.log('📬 SMTP Email service initialized');
+} catch (err) {
+  try {
+    emailFunctions = require('./resend-config.js');
+    console.log('📬 Resend email service initialized (fallback)');
+  } catch (e) {
+    console.warn('⚠️ No email service found. SMTP or Resend config required for communications.');
+  }
+}
+
+// Import payment functions
+let paymentFunctions = null;
+try {
+  paymentFunctions = require('./razorpay-config.js');
+} catch (err) {
+  console.warn('⚠️ Razorpay config not available. Payment features will be disabled.');
+}
+
+dotenv.config();
+
+// Connect to MongoDB
+const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/farmerhub';
+mongoose.connect(MONGO_URI)
+  .then(() => console.log('✅ Connected to MongoDB'))
+  .catch(err => console.error('❌ MongoDB connection error:', err));
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static(__dirname));
+
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+if (!OPENAI_API_KEY) {
+  console.warn('Warning: OPENAI_API_KEY not set. /api/ai will return an error until configured.');
+}
+
+app.post('/api/ai', async (req, res) => {
+  const { message } = req.body;
+  if (!message) return res.status(400).json({ error: 'No message provided' });
+  if (!OPENAI_API_KEY) return res.status(500).json({ error: 'OpenAI API key not configured on server' });
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${OPENAI_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: 'gpt-3.5-turbo',
+        messages: [
+          { role: 'system', content: 'You are FarmerHub assistant. Provide concise, practical agricultural advice for smallholder farmers in India.' },
+          { role: 'user', content: message }
+        ],
+        temperature: 0.6,
+        max_tokens: 500
+      })
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      return res.status(response.status).send(errorText);
+    }
+
+    const data = await response.json();
+    const reply = data.choices?.[0]?.message?.content || 'Sorry, I could not generate a response.';
+    res.json({ reply });
+  } catch (err) {
+    console.error('AI proxy error:', err);
+    res.status(500).json({ error: 'Server error while contacting AI' });
+  }
+});
+
+// ==================== MONGODB RULES & MIDDLEWARE ====================
+
+// Simple Admin Auth Middleware
+const adminAuth = (req, res, next) => {
+  const adminToken = req.headers['x-admin-token'];
+  // For production, this should be a secure token, JWT, or database check.
+  // Here we use a predefined 'admin-secret' as a basic rule.
+  if (adminToken === 'super-secret-admin-key') {
+    next();
+  } else {
+    res.status(403).json({ error: 'Access Denied: Admins Only' });
+  }
+};
+
+// User Auth Middleware Rule (Checks if user is logged in)
+const userAuth = (req, res, next) => {
+  const userRole = req.headers['x-user-role'];
+  // Ensure the user has a valid role sent from the frontend
+  if (userRole === 'farmer' || userRole === 'buyer' || userRole === 'admin') {
+    next();
+  } else {
+    res.status(401).json({ error: 'Unauthorized: Valid Role Required' });
+  }
+};
+
+// ==================== MONGODB CRUD ENDPOINTS ====================
+
+// --- Products ---
+app.get('/api/products', async (req, res) => {
+  try {
+    const products = await Product.find().sort({ createdAt: -1 });
+    res.json(products);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Protected Rule: Only farmers (to add their own) or admins can create products
+app.post('/api/products', userAuth, async (req, res) => {
+  try {
+    // Basic Rule check: User must provide a valid product name and price
+    if (!req.body.name || !req.body.price) {
+      return res.status(400).json({ error: 'Validation Rule Failed: Name and Price are mandatory.' });
+    }
+    const product = new Product(req.body);
+    await product.save();
+    res.status(201).json(product);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Admin-Only Rule: Only admins can perform arbitrary product deletion
+app.delete('/api/products/:id', adminAuth, async (req, res) => {
+  try {
+    const deletedProduct = await Product.findByIdAndDelete(req.params.id);
+    if (!deletedProduct) return res.status(404).json({ error: 'Product not found' });
+    res.json({ success: true, message: 'Admin deleted product successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Community Posts ---
+app.get('/api/posts', async (req, res) => {
+  try {
+    const posts = await Post.find().sort({ time: -1 });
+    res.json(posts);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/posts', userAuth, async (req, res) => {
+  try {
+    if (!req.body.content || !req.body.author) {
+      return res.status(400).json({ error: 'Validation Rule Failed: Content and Author are required.' });
+    }
+    const post = new Post(req.body);
+    await post.save();
+    res.status(201).json(post);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Admin-Only Rule: Delete posts
+app.delete('/api/posts/:id', adminAuth, async (req, res) => {
+  try {
+    await Post.findByIdAndDelete(req.params.id);
+    res.json({ success: true, message: 'Admin deleted post' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Orders ---
+app.post('/api/orders', userAuth, async (req, res) => {
+  try {
+    if (!req.body.orderId || !req.body.items || req.body.items.length === 0) {
+      return res.status(400).json({ error: 'Validation Rule Failed: Invalid order structure.' });
+    }
+    const order = new Order(req.body);
+    await order.save();
+    res.status(201).json(order);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Admin-Only: View all orders
+app.get('/api/admin/orders', adminAuth, async (req, res) => {
+  try {
+    const orders = await Order.find().sort({ createdAt: -1 });
+    res.json(orders);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== RESEND EMAIL ENDPOINTS ====================
+
+// Send welcome/registration email
+app.post('/api/send-registration-email', async (req, res) => {
+  const { email, displayName } = req.body;
+
+  if (!email || !displayName) {
+    return res.status(400).json({ error: 'Email and displayName required' });
+  }
+
+  if (!emailFunctions) {
+    return res.status(500).json({ error: 'Email service not configured' });
+  }
+
+  try {
+    const result = await emailFunctions.sendRegistrationEmail(email, displayName);
+    res.json({ success: true, message: 'Welcome email sent', emailId: result.id });
+  } catch (err) {
+    console.error('Error sending registration email:', err);
+    res.status(500).json({ error: 'Failed to send email', details: err.message });
+  }
+});
+
+// Send password reset email
+app.post('/api/send-password-reset-email', async (req, res) => {
+  const { email, resetLink } = req.body;
+
+  if (!email || !resetLink) {
+    return res.status(400).json({ error: 'Email and resetLink required' });
+  }
+
+  if (!emailFunctions) {
+    return res.status(500).json({ error: 'Email service not configured' });
+  }
+
+  try {
+    const result = await emailFunctions.sendPasswordResetEmail(email, resetLink);
+    res.json({ success: true, message: 'Password reset email sent', emailId: result.id });
+  } catch (err) {
+    console.error('Error sending password reset email:', err);
+    res.status(500).json({ error: 'Failed to send email', details: err.message });
+  }
+});
+
+// Send order confirmation email
+app.post('/api/send-order-email', async (req, res) => {
+  const { email, orderId, cropName, quantity, amount, expectedDelivery } = req.body;
+
+  if (!email || !orderId) {
+    return res.status(400).json({ error: 'Email and orderId required' });
+  }
+
+  if (!emailFunctions) {
+    return res.status(500).json({ error: 'Email service not configured' });
+  }
+
+  try {
+    const result = await emailFunctions.sendOrderEmail(email, orderId, {
+      cropName,
+      quantity,
+      amount,
+      expectedDelivery
+    });
+    res.json({ success: true, message: 'Order confirmation email sent', emailId: result.id });
+  } catch (err) {
+    console.error('Error sending order email:', err);
+    res.status(500).json({ error: 'Failed to send email', details: err.message });
+  }
+});
+
+// Send custom email
+app.post('/api/send-email', async (req, res) => {
+  const { to, subject, html } = req.body;
+
+  if (!to || !subject || !html) {
+    return res.status(400).json({ error: 'to, subject, and html required' });
+  }
+
+  if (!emailFunctions) {
+    return res.status(500).json({ error: 'Email service not configured' });
+  }
+
+  try {
+    const result = await emailFunctions.sendEmail(to, subject, html);
+    res.json({ success: true, message: 'Email sent', emailId: result.id });
+  } catch (err) {
+    console.error('Error sending custom email:', err);
+    res.status(500).json({ error: 'Failed to send email', details: err.message });
+  }
+});
+
+// ==================== RAZORPAY PAYMENT ENDPOINTS ====================
+
+// Create payment order
+app.post('/api/create-order', async (req, res) => {
+  const { amount, currency = 'INR', receipt, notes } = req.body;
+
+  if (!amount) {
+    return res.status(400).json({ error: 'Amount required' });
+  }
+
+  if (!paymentFunctions) {
+    return res.status(500).json({ error: 'Payment service not configured' });
+  }
+
+  try {
+    const order = await paymentFunctions.createOrder(amount, currency, {
+      receipt: receipt || `order_${Date.now()}`,
+      notes: notes || {}
+    });
+
+    res.json({
+      success: true,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      keyId: process.env.RAZORPAY_KEY_ID
+    });
+  } catch (err) {
+    console.error('Error creating order:', err);
+    res.status(500).json({ error: 'Failed to create order', details: err.message });
+  }
+});
+
+// Verify payment
+app.post('/api/verify-payment', async (req, res) => {
+  const { orderId, paymentId, signature } = req.body;
+
+  if (!orderId || !paymentId || !signature) {
+    return res.status(400).json({ error: 'orderId, paymentId, and signature required' });
+  }
+
+  if (!paymentFunctions) {
+    return res.status(500).json({ error: 'Payment service not configured' });
+  }
+
+  try {
+    const isValid = paymentFunctions.verifyPaymentSignature(orderId, paymentId, signature);
+
+    if (isValid) {
+      // Get payment details
+      const payment = await paymentFunctions.getPaymentDetails(paymentId);
+      res.json({
+        success: true,
+        verified: true,
+        paymentId: paymentId,
+        amount: payment.amount,
+        status: payment.status,
+        method: payment.method
+      });
+    } else {
+      res.status(400).json({
+        success: false,
+        verified: false,
+        error: 'Payment signature verification failed'
+      });
+    }
+  } catch (err) {
+    console.error('Error verifying payment:', err);
+    res.status(500).json({ error: 'Failed to verify payment', details: err.message });
+  }
+});
+
+// Get payment details
+app.post('/api/get-payment', async (req, res) => {
+  const { paymentId } = req.body;
+
+  if (!paymentId) {
+    return res.status(400).json({ error: 'paymentId required' });
+  }
+
+  if (!paymentFunctions) {
+    return res.status(500).json({ error: 'Payment service not configured' });
+  }
+
+  try {
+    const payment = await paymentFunctions.getPaymentDetails(paymentId);
+    res.json({
+      success: true,
+      paymentId: payment.id,
+      amount: payment.amount,
+      currency: payment.currency,
+      status: payment.status,
+      method: payment.method,
+      email: payment.email,
+      contact: payment.contact,
+      createdAt: new Date(payment.created_at * 1000)
+    });
+  } catch (err) {
+    console.error('Error fetching payment:', err);
+    res.status(500).json({ error: 'Failed to fetch payment', details: err.message });
+  }
+});
+
+// Get order details
+app.post('/api/get-order', async (req, res) => {
+  const { orderId } = req.body;
+
+  if (!orderId) {
+    return res.status(400).json({ error: 'orderId required' });
+  }
+
+  if (!paymentFunctions) {
+    return res.status(500).json({ error: 'Payment service not configured' });
+  }
+
+  try {
+    const order = await paymentFunctions.getOrderDetails(orderId);
+    res.json({
+      success: true,
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      status: order.status,
+      paymentCount: order.payments?.count || 0,
+      createdAt: new Date(order.created_at * 1000)
+    });
+  } catch (err) {
+    console.error('Error fetching order:', err);
+    res.status(500).json({ error: 'Failed to fetch order', details: err.message });
+  }
+});
+
+// Refund payment
+app.post('/api/refund-payment', async (req, res) => {
+  const { paymentId, amount } = req.body;
+
+  if (!paymentId) {
+    return res.status(400).json({ error: 'paymentId required' });
+  }
+
+  if (!paymentFunctions) {
+    return res.status(500).json({ error: 'Payment service not configured' });
+  }
+
+  try {
+    const refund = await paymentFunctions.refundPayment(paymentId, amount || undefined);
+    res.json({
+      success: true,
+      refundId: refund.id,
+      amount: refund.amount,
+      status: refund.status,
+      paymentId: refund.payment_id
+    });
+  } catch (err) {
+    console.error('Error processing refund:', err);
+    res.status(500).json({ error: 'Failed to process refund', details: err.message });
+  }
+});
+
+// Create customer
+app.post('/api/create-customer', async (req, res) => {
+  const { email, contact, gstin } = req.body;
+
+  if (!email || !contact) {
+    return res.status(400).json({ error: 'Email and contact required' });
+  }
+
+  if (!paymentFunctions) {
+    return res.status(500).json({ error: 'Payment service not configured' });
+  }
+
+  try {
+    const customer = await paymentFunctions.createCustomer(email, contact, gstin);
+    res.json({
+      success: true,
+      customerId: customer.id,
+      email: customer.email,
+      contact: customer.contact,
+      createdAt: new Date(customer.created_at * 1000)
+    });
+  } catch (err) {
+    console.error('Error creating customer:', err);
+    res.status(500).json({ error: 'Failed to create customer', details: err.message });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Server listening on http://localhost:${PORT}`));

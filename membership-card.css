@@ -1,0 +1,166 @@
+/* ==================== MEMBERSHIP CARD STYLING ==================== */
+.membership-card-container {
+    display: flex;
+    justify-content: center;
+    padding: 20px;
+}
+
+.membership-card {
+    width: 400px;
+    height: 240px;
+    background: linear-gradient(135deg, #1b5e20 0%, #2e7d32 100%);
+    border-radius: 16px;
+    position: relative;
+    color: white;
+    padding: 24px;
+    box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3);
+    overflow: hidden;
+    font-family: 'Inter', sans-serif;
+    transition: transform 0.3s ease;
+}
+
+.membership-card:hover {
+    transform: translateY(-5px) rotate(1deg);
+}
+
+.membership-card::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    left: -20%;
+    width: 100%;
+    height: 200%;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 70%);
+    transform: rotate(30deg);
+}
+
+.card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 30px;
+    position: relative;
+    z-index: 1;
+}
+
+.card-logo {
+    font-weight: 800;
+    font-size: 1.2rem;
+    letter-spacing: 1px;
+}
+
+.card-chip {
+    width: 45px;
+    height: 35px;
+    background: linear-gradient(45deg, #ffd700, #ff8c00);
+    border-radius: 6px;
+    position: relative;
+}
+
+.card-body {
+    display: flex;
+    gap: 20px;
+    position: relative;
+    z-index: 1;
+}
+
+.farmer-photo {
+    width: 80px;
+    height: 80px;
+    border-radius: 12px;
+    border: 2px solid rgba(255, 255, 255, 0.5);
+    background: #fff;
+    overflow: hidden;
+}
+
+.farmer-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.card-details h2 {
+    font-size: 1.1rem;
+    margin: 0 0 4px 0;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.farmer-id {
+    font-family: 'Monaco', 'Consolas', monospace;
+    font-size: 0.9rem;
+    opacity: 0.9;
+    margin-bottom: 12px;
+}
+
+.card-tags {
+    display: flex;
+    gap: 8px;
+}
+
+.tag {
+    background: rgba(255, 255, 255, 0.2);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.7rem;
+    backdrop-filter: blur(5px);
+}
+
+.tag.status-active {
+    background: #4caf50;
+}
+
+.card-bottom {
+    position: absolute;
+    bottom: 24px;
+    left: 24px;
+    right: 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    z-index: 1;
+}
+
+.expiry-info {
+    font-size: 0.7rem;
+    opacity: 0.8;
+}
+
+.expiry-info strong {
+    display: block;
+    font-size: 0.8rem;
+    opacity: 1;
+}
+
+.qr-placeholder {
+    width: 50px;
+    height: 50px;
+    background: white;
+    padding: 2px;
+    border-radius: 4px;
+}
+
+.qr-placeholder img {
+    width: 100%;
+    height: 100%;
+}
+
+/* Subscription Required Overlay */
+.subscription-lock {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.85);
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    text-align: center;
+    padding: 20px;
+    border-radius: 16px;
+    backdrop-filter: blur(8px);
+}

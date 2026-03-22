@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Farmers - FarmerHub</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="header small-header">
+    <div class="header-top">
+      <div class="logo">🌾 FarmerHub</div>
+      <nav class="navbar small-nav">
+        <a href="index.html" class="nav-link">🏠 Home</a>
+        <a href="farmers.html" class="nav-link active">👨‍🌾 Farmers</a>
+        <a href="#" onclick="showSection('buy')" class="nav-link">🛍️ Buy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <section class="page">
+      <h1>👨‍🌾 Farmers</h1>
+      <p>Browse farmer profiles (each card shows the farmer’s photo) and contact verified farmers directly.</p>
+      <p><em>Click "View Details" on any card to open the full farmer profile with products, ratings, delivery info, and more.</em></p>
+
+      <div id="farmersList" class="farmers-container">
+        <!-- Farmer cards populated by app.js -->
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer small-footer">
+    <div class="footer-bottom">
+      <p>&copy; 2025 FarmerHub</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+  <script>
+    // initialize farmers list on this page
+    document.addEventListener('DOMContentLoaded', function(){
+      if (typeof loadFarmers === 'function') loadFarmers();
+    });
+  </script>
+</body>
+</html>

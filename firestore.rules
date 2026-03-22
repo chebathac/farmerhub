@@ -1,0 +1,126 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ==================== AUTHENTICATION HELPERS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    // Check if user has a specific role (checks userType and the old role field)
+    function hasUserType(type) {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.userType == type ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == type
+      );
+    }
+    
+    // Admin check using Firestore document or custom claims
+    function isAdmin() {
+      let userData = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return (
+        userData.userType == 'admin' || 
+        userData.role == 'admin' || 
+        request.auth.token.admin == true
+      );
+    }
+    
+    // Owner check: Is requester the owner of the document (by UID)
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+    
+    // ==================== USERS COLLECTION ====================
+    match /users/{userId} {
+      // Users can read their own profile, or admins can read any
+      allow read: if isSignedIn() && (isOwner(userId) || isAdmin());
+      
+      // Users can create their own profile
+      allow create: if isSignedIn() && isOwner(userId);
+      
+      // Users can update their own profile, or admins can update
+      allow update: if isSignedIn() && (isOwner(userId) || isAdmin());
+      
+      // Only admins can delete profiles
+      allow delete: if isAdmin();
+    }
+    
+    // ==================== PRODUCTS COLLECTION ====================
+    // NOTE: This collection has been standardized from 'crops' to 'products'
+    match /products/{productId} {
+      // Public marketplace: anyone can browse
+      allow read: if true;
+      
+      // Creation: Only farmers (standardized to userType/role) or admins
+      allow create: if isSignedIn() && (hasUserType('farmer') || isAdmin());
+      
+      // Modifying: Only the seller (owner) or admins
+      allow update, delete: if isSignedIn() && (
+        resource.data.sellerId == request.auth.uid || 
+        isAdmin()
+      );
+    }
+    
+    // ==================== OTHER COLLECTIONS ====================
+    
+    // Community Posts (standardized from 'community' to 'posts' to match app logic)
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isSignedIn() && (
+        resource.data.authorId == request.auth.uid || 
+        isAdmin()
+      );
+    }
+    
+    // Orders
+    match /orders/{orderId} {
+      allow read: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid || 
+        resource.data.sellerId == request.auth.uid || 
+        isAdmin()
+      );
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid || 
+        resource.data.sellerId == request.auth.uid || 
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+    
+    // Farmers Network (Profiles or additional farmer details)
+    match /farmers/{farmerId} {
+      allow read: if true; // Public directory
+      allow write: if isSignedIn() && (isOwner(farmerId) || isAdmin());
+    }
+    
+    // Financial Support Enquiries (Loans & Insurance)
+    match /enquiries/{enquiryId} {
+      allow create: if true; // Allow guest enquiries
+      allow read, update, delete: if isAdmin();
+    }
+    
+    match /loans/{loanId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || 
+        isAdmin()
+      );
+    }
+    
+    match /insurance/{insId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || 
+        isAdmin()
+      );
+    }
+
+    // Default: Allow read-only for public collections, protect write for admins
+    match /{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}
