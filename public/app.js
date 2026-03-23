@@ -18,44 +18,75 @@ function getFirestoreDb() {
   return firebase.firestore();
 }
 
-async function fetchProductsFromFirestore() {
+function getApiBaseUrl() {
+  return (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+    ? 'http://localhost:3000' 
+    : '';
+}
+
+async function saveOrderToMongoDB(orderData) {
   try {
-    const db = getFirestoreDb();
-    if (db) {
-        const snapshot = await db.collection('products').get();
-        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        if (data && data.length > 0) {
-            // Update the products array used throughout the app
-            if (typeof products !== 'undefined') {
-                products.length = 0;
-                data.forEach(p => products.push(p));
-            }
-            if (typeof renderMarketplace === 'function') renderMarketplace();
-        }
-    }
+    const baseUrl = getApiBaseUrl();
+    const response = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': currentUserType || 'buyer' 
+      },
+      body: JSON.stringify(orderData)
+    });
+    if (!response.ok) throw new Error('Failed to save order to MongoDB');
+    return await response.json();
   } catch (err) {
-    console.warn('Firestore products fetch failed:', err);
+    console.error('Error saving order to MongoDB:', err);
+    // Even if it fails, we continue locally for now but log it
+    return null;
   }
 }
 
-async function fetchCommunityPostsFromFirestore() {
+async function fetchProductsFromMongoDB() {
   try {
-    const db = getFirestoreDb();
-    if (db) {
-        const snapshot = await db.collection('posts').orderBy('time', 'desc').get();
-        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        if (data && data.length > 0) {
-            if (typeof communityPosts !== 'undefined') {
-                communityPosts.length = 0;
-                data.forEach(p => communityPosts.push(p));
-            }
-            if (typeof renderCommunityPosts === 'function') renderCommunityPosts();
+    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+      ? 'http://localhost:3000' 
+      : '';
+    const response = await fetch(`${baseUrl}/api/products`);
+    const data = await response.json();
+    if (data && data.length > 0) {
+        if (typeof products !== 'undefined') {
+            products.length = 0;
+            data.forEach(p => products.push(p));
         }
+        if (typeof renderMarketplace === 'function') renderMarketplace();
     }
   } catch (err) {
-    console.warn('Firestore posts fetch failed:', err);
+    console.warn('MongoDB products fetch failed:', err);
   }
 }
+
+// Keep the old name for compatibility if needed, but point to MongoDB
+const fetchProductsFromFirestore = fetchProductsFromMongoDB;
+
+async function fetchCommunityPostsFromMongoDB() {
+  try {
+    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+      ? 'http://localhost:3000' 
+      : '';
+    const response = await fetch(`${baseUrl}/api/posts`);
+    const data = await response.json();
+    if (data && data.length > 0) {
+        if (typeof communityPosts !== 'undefined') {
+            communityPosts.length = 0;
+            data.forEach(p => communityPosts.push(p));
+        }
+        if (typeof renderCommunityPosts === 'function') renderCommunityPosts();
+    }
+  } catch (err) {
+    console.warn('MongoDB posts fetch failed:', err);
+  }
+}
+
+// Keep the old name for compatibility if needed, but point to MongoDB
+const fetchCommunityPostsFromFirestore = fetchCommunityPostsFromMongoDB;
 
 // Translation dictionary for simple internationalization
 const translations = {
@@ -1290,10 +1321,46 @@ function sortProducts() {
 }
 
 // ==================== SELL PAGE FUNCTIONS ====================
-function submitCropListing(event) {
+async function submitCropListing(event) {
   event.preventDefault();
-  showNotification('✅ Your crop listing has been posted! Buyers will contact you soon.');
-  event.target.reset();
+  const formData = new FormData(event.target);
+  const data = {
+    name: formData.get('cropName'),
+    price: parseFloat(formData.get('cropPrice')),
+    quantity: parseFloat(formData.get('cropQuantity')),
+    unit: formData.get('cropUnit'),
+    category: formData.get('cropCategory'),
+    farmingMethod: formData.get('farmingMethod'),
+    seller: currentUser || 'Anonymous Farmer',
+    sellerId: currentUser?.uid || null,
+    location: formData.get('cropLocation'),
+    description: formData.get('cropDescription'),
+    season: formData.get('cropSeason')
+  };
+
+  try {
+    const baseUrl = getApiBaseUrl();
+    const response = await fetch(`${baseUrl}/api/products`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': currentUserType || 'farmer'
+      },
+      body: JSON.stringify(data)
+    });
+
+    if (!response.ok) throw new Error('Failed to save crop listing to database');
+
+    const savedProduct = await response.json();
+    if (typeof products !== 'undefined') products.unshift(savedProduct);
+    
+    showNotification(`✅ Success! Your ${data.name} listing is now live in the marketplace.`);
+    if (typeof renderMarketplace === 'function') renderMarketplace();
+    event.target.reset();
+  } catch (err) {
+    console.error('Crop listing error:', err);
+    showNotification('❌ Failed to post listing. Please check your connection.');
+  }
 }
 
 // ==================== MARKET PRICES PAGE ====================
@@ -1988,11 +2055,14 @@ function proceedToPayment() {
     total: total
   };
 
+  // Save to MongoDB
+  saveOrderToMongoDB(window.currentOrder);
+
   // Send order email
   sendResendEmail(
     email,
     `Order Confirmed - ${orderId}`,
-    `Dear ${firstName},\n\nYour order ${orderId} has been confirmed!\n\nTotal: ₹${total}\nDelivery: ${deliveryMethod === 'express' ? 'Express' : 'Standard'}\nPayment: ${window.currentOrder.paymentMethod}\n\nThank you for shopping at FarmerHub!\n\nBest Regards,\nFarmerHub Team`
+    `Dear ${firstName},\n\nYour order ${orderId} has been confirmed!\n\nTotal: ₹${total}\n\nThank you for shopping at FarmerHub!\n\nBest Regards,\nFarmerHub Team`
   );
 
   // Populate confirmation page
@@ -2289,7 +2359,7 @@ function submitSellForm(event) {
 // Community posts in-memory store
 const communityPosts = [];
 
-function submitCommunityPost() {
+async function submitCommunityPost() {
   const content = document.getElementById('postContent').value.trim();
   const mediaInput = document.getElementById('postMedia');
   const file = mediaInput?.files?.[0];
@@ -2299,39 +2369,58 @@ function submitCommunityPost() {
     return;
   }
 
-  const id = 'post_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   const author = currentUser || 'Anonymous Farmer';
-  const authorId = null; // could map to farmer id if logged in
-  const post = { id, author, authorId, content, media: null, likes: 0, liked: false, comments: [], time: new Date().toISOString() };
+  const postData = { 
+    content, 
+    author, 
+    authorId: null, // could be currentUser.uid if needed
+    time: new Date().toISOString() 
+  };
+
+  const handlePostSubmit = async (finalPostData) => {
+    try {
+      const baseUrl = getApiBaseUrl();
+      const response = await fetch(`${baseUrl}/api/posts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-role': currentUserType || 'farmer' // Default role for testing
+        },
+        body: JSON.stringify(finalPostData)
+      });
+
+      if (!response.ok) throw new Error('Failed to save post to database');
+      
+      const savedPost = await response.json();
+      communityPosts.unshift(savedPost);
+      renderCommunityPosts();
+      clearPostDraft();
+      showNotification('✅ Post published successfully!');
+    } catch (err) {
+      console.error('Post submission error:', err);
+      showNotification('❌ Failed to publish post. Please check your backend connection.');
+    }
+  };
 
   if (file) {
     if (file.type.startsWith('image/')) {
       const reader = new FileReader();
-      reader.onload = function (e) {
-        post.media = { type: 'image', src: e.target.result };
-        communityPosts.unshift(post);
-        renderCommunityPosts();
-        clearPostDraft();
-        showNotification('✅ Post published');
+      reader.onload = async function (e) {
+        postData.media = { type: 'image', src: e.target.result };
+        await handlePostSubmit(postData);
       };
       reader.readAsDataURL(file);
       return;
     } else if (file.type.startsWith('video/')) {
       const url = URL.createObjectURL(file);
-      post.media = { type: 'video', src: url };
-      communityPosts.unshift(post);
-      renderCommunityPosts();
-      clearPostDraft();
-      showNotification('✅ Post published');
+      postData.media = { type: 'video', src: url };
+      await handlePostSubmit(postData);
       return;
     }
   }
 
   // no media
-  communityPosts.unshift(post);
-  renderCommunityPosts();
-  clearPostDraft();
-  showNotification('✅ Post published');
+  await handlePostSubmit(postData);
 }
 
 function clearPostDraft() {

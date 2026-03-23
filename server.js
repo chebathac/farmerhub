@@ -9,6 +9,8 @@ const mongoose = require('mongoose');
 const Product = require('./models/Product');
 const Post = require('./models/Post');
 const Order = require('./models/Order');
+const User = require('./models/User');
+const Enquiry = require('./models/Enquiry');
 
 // Import email functions (Prefer SMTP over Resend)
 let emailFunctions = null;
@@ -151,6 +153,41 @@ app.delete('/api/products/:id', adminAuth, async (req, res) => {
   }
 });
 
+// --- Users (MongoDB Profiles) ---
+app.get('/api/users/:uid', async (req, res) => {
+  try {
+    const user = await User.findOne({ uid: req.params.uid });
+    if (!user) return res.status(404).json({ error: 'User profile not found in MongoDB' });
+    res.json(user);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/users', async (req, res) => {
+  try {
+    const { uid, email, userType, phone, address, displayName } = req.body;
+    if (!uid || !email) return res.status(400).json({ error: 'UID and Email are required' });
+
+    let user = await User.findOne({ uid });
+    if (user) {
+      // Update existing
+      if (userType) user.userType = userType;
+      if (phone) user.phone = phone;
+      if (address) user.address = address;
+      if (displayName) user.displayName = displayName;
+      await user.save();
+    } else {
+      // Create new
+      user = new User({ uid, email, userType, phone, address, displayName });
+      await user.save();
+    }
+    res.json(user);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // --- Community Posts ---
 app.get('/api/posts', async (req, res) => {
   try {
@@ -203,6 +240,35 @@ app.get('/api/admin/orders', adminAuth, async (req, res) => {
   try {
     const orders = await Order.find().sort({ createdAt: -1 });
     res.json(orders);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Enquiries ---
+app.get('/api/enquiries', async (req, res) => {
+  try {
+    const enquiries = await Enquiry.find().sort({ time: -1 });
+    res.json(enquiries);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/enquiries', async (req, res) => {
+  try {
+    const enquiry = new Enquiry(req.body);
+    await enquiry.save();
+    res.status(201).json(enquiry);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/enquiries/:id', adminAuth, async (req, res) => {
+  try {
+    await Enquiry.findByIdAndDelete(req.params.id);
+    res.json({ success: true, message: 'Enquiry deleted' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

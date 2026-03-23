@@ -64,19 +64,37 @@ if (auth) {
       console.log('✅ User logged in:', user.email);
       window.currentUser = user;
 
-      // Fetch user role from Firestore
+      // Fetch user role from Firestore (or fallback)
       try {
         const userDoc = await getDocument('users', user.uid);
         if (userDoc && userDoc.userType) {
           window.currentUserType = userDoc.userType;
-          console.log('🎭 User Role:', window.currentUserType);
         } else if (userDoc && userDoc.role) {
-          // Fallback if role exists instead of userType
           window.currentUserType = userDoc.role;
-          console.log('🎭 User Role (fallback):', window.currentUserType);
         } else {
-          window.currentUserType = 'buyer'; // Default
+          window.currentUserType = 'buyer';
         }
+
+        // --- Synchronize with MongoDB ---
+        const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+          ? 'http://localhost:3000' 
+          : '';
+          
+        fetch(`${baseUrl}/api/users`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            uid: user.uid,
+            email: user.email,
+            displayName: userDoc?.displayName || user.displayName,
+            userType: window.currentUserType,
+            phone: userDoc?.phone || null,
+            address: userDoc?.address || null
+          })
+        }).then(res => res.json())
+          .then(data => console.log('✅ Synchronized MongoDB User profile:', data))
+          .catch(err => console.warn('⚠️ MongoDB sync failed:', err));
+
       } catch (err) {
         console.warn('Could not fetch user role, defaulting to buyer');
         window.currentUserType = 'buyer';
@@ -146,30 +164,31 @@ window.db = db;
  * @param {string} docId - (Optional) Document ID
  * @returns {Promise<string>} - Document ID
  */
-window.addDocument = async (collectionName, data, docId = null) => {
-  if (!db) {
-    throw new Error('Firestore not initialized');
-  }
-
+window.addDocument = async (collectionName, data, documentId) => {
   try {
-    const timestamp = firebase.firestore.FieldValue.serverTimestamp();
-    const docData = {
-      ...data,
-      createdAt: timestamp,
-      updatedAt: timestamp
-    };
+    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+      ? 'http://localhost:3000' 
+      : '';
 
-    let docRef;
-    if (docId) {
-      await db.collection(collectionName).doc(docId).set(docData, { merge: true });
-      docRef = docId;
-    } else {
-      docRef = await db.collection(collectionName).add(docData);
-      docRef = docRef.id;
+    // Attempt MongoDB for core collections
+    if (['products', 'posts', 'orders', 'users', 'enquiries'].includes(collectionName)) {
+        const res = await fetch(`${baseUrl}/api/${collectionName}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-user-role': window.currentUserType || 'user' },
+            body: JSON.stringify(data)
+        });
+        if (res.ok) return await res.json();
     }
 
-    console.log(`✅ Document added to ${collectionName}:`, docRef);
-    return docRef;
+    // Fallback to Firestore
+    if (!db) throw new Error('Firestore not initialized');
+    if (documentId) {
+      await db.collection(collectionName).doc(documentId).set(data);
+      return { id: documentId, ...data };
+    } else {
+      const docRef = await db.collection(collectionName).add(data);
+      return { id: docRef.id, ...data };
+    }
   } catch (error) {
     console.error(`❌ Error adding document to ${collectionName}:`, error);
     throw error;
@@ -210,16 +229,27 @@ window.getDocument = async (collectionName, docId) => {
  * @returns {Promise<void>}
  */
 window.updateDocument = async (collectionName, docId, data) => {
-  if (!db) {
-    throw new Error('Firestore not initialized');
-  }
-
   try {
-    const updateData = {
+    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+      ? 'http://localhost:3000' 
+      : '';
+
+    // Attempt MongoDB for profile synchronization
+    if (collectionName === 'users') {
+        const res = await fetch(`${baseUrl}/api/users`, {
+            method: 'POST', // The users endpoint handles upsert
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ uid: docId, ...data })
+        });
+        if (res.ok) return await res.json();
+    }
+
+    // Fallback to Firestore
+    if (!db) throw new Error('Firestore not initialized');
+    await db.collection(collectionName).doc(docId).update({
       ...data,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    };
-    await db.collection(collectionName).doc(docId).update(updateData);
+    });
     console.log(`✅ Document updated in ${collectionName}:`, docId);
   } catch (error) {
     console.error(`❌ Error updating document in ${collectionName}:`, error);
@@ -234,13 +264,28 @@ window.updateDocument = async (collectionName, docId, data) => {
  * @returns {Promise<void>}
  */
 window.deleteDocument = async (collectionName, docId) => {
-  if (!db) {
-    throw new Error('Firestore not initialized');
-  }
-
   try {
+    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+      ? 'http://localhost:3000' 
+      : '';
+
+    // Attempt MongoDB delete for core items
+    if (['products', 'posts', 'enquiries'].includes(collectionName)) {
+        const res = await fetch(`${baseUrl}/api/${collectionName}/${docId}`, {
+            method: 'DELETE',
+            headers: { 'x-admin-token': 'super-secret-admin-key' }
+        });
+        if (res.ok) {
+            console.log(`✅ Document deleted from MongoDB ${collectionName}:`, docId);
+            return true;
+        }
+    }
+
+    // Fallback to Firestore
+    if (!db) throw new Error('Firestore not initialized');
     await db.collection(collectionName).doc(docId).delete();
-    console.log(`✅ Document deleted from ${collectionName}:`, docId);
+    console.log(`✅ Document deleted from Firestore ${collectionName}:`, docId);
+    return true;
   } catch (error) {
     console.error(`❌ Error deleting document from ${collectionName}:`, error);
     throw error;
@@ -281,20 +326,26 @@ window.queryDocuments = async (collectionName, field, operator, value) => {
  * @returns {Promise<array>} - Array of documents
  */
 window.getAllDocuments = async (collectionName) => {
-  if (!db) {
-    throw new Error('Firestore not initialized');
-  }
-
   try {
+    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+      ? 'http://localhost:3000' 
+      : '';
+    
+    // Attempt MongoDB first for core collections
+    if (['products', 'posts', 'orders', 'users', 'enquiries'].includes(collectionName)) {
+        const res = await fetch(`${baseUrl}/api/${collectionName}`);
+        if (res.ok) {
+            const data = await res.json();
+            return data.map(item => ({ ...item, id: item._id || item.id }));
+        }
+    }
+
+    // Fallback to Firestore
+    if (!db) throw new Error('Firestore not initialized');
     const snapshot = await db.collection(collectionName).get();
-    const documents = [];
-    snapshot.forEach(doc => {
-      documents.push({ id: doc.id, ...doc.data() });
-    });
-    console.log(`✅ Retrieved all documents from ${collectionName}:`, documents.length, 'documents');
-    return documents;
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
   } catch (error) {
-    console.error(`❌ Error getting all documents from ${collectionName}:`, error);
+    console.error(`❌ Error getting ${collectionName}:`, error);
     throw error;
   }
 };
