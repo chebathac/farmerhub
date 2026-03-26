@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FarmerHub - Admin Panel</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Firebase SDK (Required for Admin Login) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+    
+    <!-- Project Configuration -->
+    <script src="firebase-config.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+
+        body {
+            background-color: #f4f7f6;
+            color: #333;
+        }
+
+        .admin-header {
+            background-color: #1e3a29;
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .admin-container {
+            display: flex;
+            min-height: calc(100vh - 70px);
+        }
+
+        .sidebar {
+            width: 250px;
+            background-color: #ffffff;
+            border-right: 1px solid #ddd;
+            padding: 20px 0;
+        }
+
+        .sidebar button {
+            width: 100%;
+            padding: 15px 20px;
+            text-align: left;
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+            color: #555;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .sidebar button:hover,
+        .sidebar button.active {
+            background-color: #e8f5e9;
+            color: #2e7d32;
+            font-weight: bold;
+        }
+
+        .main-content {
+            flex: 1;
+            padding: 30px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        th,
+        td {
+            border: 1px solid #eee;
+            padding: 12px;
+            text-align: left;
+        }
+
+        th {
+            background-color: #f9f9f9;
+            font-weight: 600;
+            color: #666;
+        }
+
+        .btn-danger {
+            background-color: #e53935;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .btn-danger:hover {
+            background-color: #d32f2f;
+        }
+
+        .login-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .login-box {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+        }
+
+        .login-box input {
+            width: 100%;
+            padding: 10px;
+            margin: 15px 0;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+
+        .login-box button {
+            width: 100%;
+            padding: 10px;
+            background-color: #2e7d32;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* Mobile Responsiveness */
+        @media (max-width: 768px) {
+            .admin-container {
+                flex-direction: column;
+            }
+
+            .sidebar {
+                width: 100%;
+                display: flex;
+                overflow-x: auto;
+                padding: 10px;
+                background: #1b5e20;
+                position: sticky;
+                top: 60px;
+                z-index: 100;
+            }
+
+            .sidebar button {
+                flex: 0 0 auto;
+                margin-right: 10px;
+                padding: 10px 15px;
+                font-size: 14px;
+            }
+
+            .main-content {
+                padding: 15px;
+            }
+
+            .admin-header h2 {
+                font-size: 1.2rem;
+            }
+
+            table {
+                display: block;
+                overflow-x: auto;
+                white-space: nowrap;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- Admin Login Overlay -->
+    <div id="adminLoginOverlay" class="login-overlay">
+        <div class="login-box">
+            <h2>Admin Access</h2>
+            <p style="color: #666; font-size: 14px; margin-top: 5px;">Super Admin Only</p>
+            <input type="email" id="adminEmail" placeholder="Admin Email">
+            <input type="password" id="adminPassword" placeholder="Admin Password">
+            <button id="adminLoginBtn" onclick="loginAdmin()">Login</button>
+            <p id="loginError" style="color: red; margin-top: 10px; font-size: 14px;" class="hidden">Access Denied</p>
+        </div>
+    </div>
+
+    <div class="admin-header">
+        <h2><i class="fa-solid fa-leaf"></i> FarmerHub Admin</h2>
+        <div>
+            <span id="adminStatus" style="margin-right: 15px;"></span>
+            <button onclick="logoutAdmin()"
+                style="background: none; border: 1px solid white; color: white; padding: 5px 10px; border-radius: 4px; cursor: pointer;">Logout</button>
+        </div>
+    </div>
+
+    <div class="admin-container">
+        <div class="sidebar">
+            <button class="active" onclick="switchTab('orders')"><i class="fa-solid fa-cart-shopping"></i> All
+                Orders</button>
+            <button onclick="switchTab('products')"><i class="fa-solid fa-box"></i> Manage Products</button>
+            <button onclick="switchTab('posts')"><i class="fa-solid fa-comments"></i> Manage Posts</button>
+            <button onclick="switchTab('users')"><i class="fa-solid fa-users"></i> Manage Users</button>
+            <button onclick="switchTab('enquiries')"><i class="fa-solid fa-envelope"></i> Enquiries</button>
+        </div>
+
+        <div class="main-content">
+            <!-- Orders Tab -->
+            <div id="ordersTab" class="card">
+                <h3>Recent Orders</h3>
+                <table id="ordersTable">
+                    <thead>
+                        <tr>
+                            <th>Order ID</th>
+                            <th>Customer</th>
+                            <th>Date</th>
+                            <th>Total</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td colspan="5">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Products Tab -->
+            <div id="productsTab" class="card hidden">
+                <h3>All Products</h3>
+                <table id="productsTable">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Price</th>
+                            <th>Category</th>
+                            <th>Status</th>
+                            <th>Seller</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td colspan="5">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Posts Tab -->
+            <div id="postsTab" class="card hidden">
+                <h3>Community Posts</h3>
+                <table id="postsTable">
+                    <thead>
+                        <tr>
+                            <th>Author</th>
+                            <th>Content Snippet</th>
+                            <th>Status</th>
+                            <th>Date</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td colspan="4">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Users Tab -->
+            <div id="usersTab" class="card hidden">
+                <h3>System Users</h3>
+                <table id="usersTable">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Role</th>
+                            <th>ID</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td colspan="4">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Enquiries Tab -->
+            <div id="enquiriesTab" class="card hidden">
+                <h3 style="color: #1e3a29; border-bottom: 2px solid #aed581; padding-bottom: 10px; margin-bottom: 15px;">
+                    <i class="fa-solid fa-headset"></i> Support Enquiries
+                </h3>
+                <table id="enquiriesTable">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>Email</th>
+                            <th>Subject</th>
+                            <th>Message</th>
+                            <th>Date</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td colspan="6">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    <script src="firebase-config.js"></script>
+
+    <script>
+        // No longer using local API
+        let currentAdminKey = '';
+
+        async function loginAdmin() {
+            const email = document.getElementById('adminEmail').value;
+            const password = document.getElementById('adminPassword').value;
+            const btn = document.getElementById('adminLoginBtn');
+            const error = document.getElementById('loginError');
+
+            try {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Authenticating...';
+                
+                // Use Firebase Auth for initial identity validation
+                const userCredential = await firebase.auth().signInWithEmailAndPassword(email, password);
+                const user = userCredential.user;
+
+                // Verify the user actually has the "admin" role stored in MongoDB
+                if (window.getDocument) {
+                    const userDoc = await window.getDocument('users', user.uid);
+                    if (!userDoc || userDoc.userType !== 'admin') {
+                        // Keep them logged out of Firebase auth entirely if they lack permission
+                        await firebase.auth().signOut();
+                        throw new Error('Account does not have admin privileges stored in the DB.');
+                    }
+                }
+
+                // Success
+                document.getElementById('adminLoginOverlay').classList.add('hidden');
+                document.getElementById('adminStatus').innerHTML = `Logged in as <strong style="color: #aed581">${user.email}</strong>`;
+                loadAdminData();
+            } catch (err) {
+                console.error(err);
+                if (err.message && err.message.includes('admin privileges')) {
+                    error.textContent = err.message;
+                } else {
+                    error.textContent = "Invalid Login Credentials or unauthorized";
+                }
+                error.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = 'Login';
+            }
+        }
+
+        function logoutAdmin() {
+            currentAdminKey = '';
+            document.getElementById('adminKey').value = '';
+            document.getElementById('adminLoginOverlay').classList.remove('hidden');
+        }
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.sidebar button').forEach(b => b.classList.remove('active'));
+            if (event) event.currentTarget.classList.add('active');
+
+            document.querySelectorAll('.main-content .card').forEach(c => c.classList.add('hidden'));
+            document.getElementById(`${tabName}Tab`).classList.remove('hidden');
+        }
+
+        async function loadAdminData() {
+            if (!firebase.auth().currentUser) return;
+            console.log("📊 Loading Admin Data from Firebase...");
+
+            // 1. Load Orders
+            try {
+                if (window.getAllDocuments) {
+                    const orders = await window.getAllDocuments('orders');
+                    const tbody = document.querySelector('#ordersTable tbody');
+                    tbody.innerHTML = '';
+                    
+                    if (!orders || orders.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="5">No orders found.</td></tr>';
+                    } else {
+                        // Sort by date descending
+                        orders.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+                        
+                        orders.forEach(o => {
+                            const date = o.createdAt?.seconds ? new Date(o.createdAt.seconds * 1000).toLocaleDateString() : 'N/A';
+                            tbody.innerHTML += `
+                                <tr>
+                                    <td>${o.orderId || o.id}</td>
+                                    <td>${o.firstName || ''} ${o.lastName || 'Guest'}</td>
+                                    <td>${date}</td>
+                                    <td>₹${o.total || 0}</td>
+                                    <td><span style="background: #fff3e0; color: #e65100; padding: 2px 6px; border-radius: 4px; font-size: 12px;">${o.status || 'Pending'}</span></td>
+                                </tr>
+                            `;
+                        });
+                    }
+                }
+            } catch (err) { console.error('Error loading orders:', err); }
+
+            // 2. Load Products
+            try {
+                if (window.getAllDocuments) {
+                    const products = await window.getAllDocuments('products');
+                    const tbody = document.querySelector('#productsTable tbody');
+                    tbody.innerHTML = '';
+                    
+                    if (!products || products.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="5">No products found.</td></tr>';
+                    } else {
+                        products.forEach(p => {
+                            const statusColor = p.approved ? '#2e7d32' : '#ffa000';
+                            const statusText = p.approved ? 'Approved' : 'Pending';
+                            tbody.innerHTML += `
+                                <tr>
+                                    <td>${p.name || 'Unnamed'}</td>
+                                    <td>₹${p.price || 0}/${p.unit || 'unit'}</td>
+                                    <td>${p.category || 'General'}</td>
+                                    <td><span style="color: ${statusColor}; font-weight: 700;">${statusText}</span></td>
+                                    <td>${p.seller || p.sellerName || 'Anonymous'}</td>
+                                    <td>
+                                        <button class="btn-success" onclick="approveProduct('${p.id}', ${!p.approved})" style="background: ${p.approved ? '#757575' : '#2e7d32'}; color: white; border: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; margin-right: 5px;">
+                                            <i class="fa-solid ${p.approved ? 'fa-xmark' : 'fa-check'}"></i> ${p.approved ? 'Unapprove' : 'Approve'}
+                                        </button>
+                                        <button class="btn-danger" onclick="deleteProduct('${p.id}')">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            `;
+                        });
+                    }
+                }
+            } catch (err) { console.error('Error loading products:', err); }
+
+            // 3. Load Posts
+            try {
+                if (window.getAllDocuments) {
+                    const posts = await window.getAllDocuments('posts');
+                    const tbody = document.querySelector('#postsTable tbody');
+                    tbody.innerHTML = '';
+                    
+                    if (!posts || posts.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="4">No posts found.</td></tr>';
+                    } else {
+                        posts.forEach(p => {
+                            const date = p.time?.seconds ? new Date(p.time.seconds * 1000).toLocaleDateString() : 
+                                         (p.time ? new Date(p.time).toLocaleDateString() : 'N/A');
+                            const content = (p.content || '').substring(0, 50);
+                            const statusColor = p.approved ? '#2e7d32' : '#ffa000';
+                            const statusText = p.approved ? 'Live' : 'Hidden';
+                            
+                            tbody.innerHTML += `
+                                <tr>
+                                    <td>${p.author || 'Anonymous'}</td>
+                                    <td>${content}...</td>
+                                    <td><span style="color: ${statusColor}; font-weight: 700;">${statusText}</span></td>
+                                    <td>${date}</td>
+                                    <td>
+                                        <button onclick="approvePost('${p.id}', ${!p.approved})" style="background: ${p.approved ? '#757575' : '#1976d2'}; color: white; border: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; margin-right: 5px;">
+                                            ${p.approved ? '<i class="fa-solid fa-eye-slash"></i> Hide' : '<i class="fa-solid fa-check"></i> Show'}
+                                        </button>
+                                        <button class="btn-danger" onclick="deletePost('${p.id}')">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            `;
+                        });
+                    }
+                }
+            } catch (err) { console.error('Error loading posts:', err); }
+
+            // 4. Load Users
+            try {
+                if (window.getAllDocuments) {
+                    const users = await window.getAllDocuments('users');
+                    const tbody = document.querySelector('#usersTable tbody');
+                    tbody.innerHTML = '';
+                    
+                    if (!users || users.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="4">No users found.</td></tr>';
+                    } else {
+                        users.forEach(u => {
+                            const photo = u.photoURL ? `<img src="${u.photoURL}" style="width: 24px; height: 24px; border-radius: 50%; vertical-align: middle; margin-right: 8px;">` : '👤 ';
+                            tbody.innerHTML += `
+                                <tr>
+                                    <td>${photo}${u.name || u.displayName || 'N/A'}</td>
+                                    <td>${u.email || 'N/A'}</td>
+                                    <td><span style="background: #e8f5e9; color: #1b5e20; padding: 2px 6px; border-radius: 4px; font-size: 12px;">${u.userType || u.role || 'user'}</span></td>
+                                    <td><code>${u.uid || u.id}</code></td>
+                                    <td>
+                                        <button class="btn-danger" style="padding: 4px 8px;" onclick="deleteUser('${u.uid || u.id}')" ${u.userType === 'admin' ? 'disabled' : ''}>
+                                            <i class="fa-solid fa-user-xmark"></i> Ban User
+                                        </button>
+                                    </td>
+                                </tr>
+                            `;
+                        });
+                    }
+                }
+            } catch (err) { console.error('Error loading users:', err); }
+
+            // 5. Load Enquiries
+            try {
+                if (window.getAllDocuments) {
+                    const enquiries = await window.getAllDocuments('enquiries');
+                    const tbody = document.querySelector('#enquiriesTable tbody');
+                    tbody.innerHTML = '';
+                    
+                    if (!enquiries || enquiries.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="6">No enquiries found.</td></tr>';
+                    } else {
+                        // Sort by date descending
+                        enquiries.sort((a, b) => (b.time?.seconds || 0) - (a.time?.seconds || 0));
+                        
+                        enquiries.forEach(e => {
+                            const date = e.time?.seconds ? new Date(e.time.seconds * 1000).toLocaleString() : 'N/A';
+                            tbody.innerHTML += `
+                                <tr>
+                                    <td>${e.name || 'N/A'}</td>
+                                    <td>${e.email || 'N/A'}</td>
+                                    <td>${e.subject || 'Support'}</td>
+                                    <td style="max-width: 250px; white-space: normal;">${e.message || ''}</td>
+                                    <td>${date}</td>
+                                    <td>
+                                        <button class="btn-danger" style="padding: 4px 8px;" onclick="deleteEnquiry('${e.id}')">
+                                            <i class="fa-solid fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            `;
+                        });
+                    }
+                }
+            } catch (err) { console.error('Error loading enquiries:', err); }
+        }
+
+        async function deleteEnquiry(id) {
+            if (!confirm('Resolve and delete this enquiry?')) return;
+            try {
+                if (window.deleteDocument) {
+                    await window.deleteDocument('enquiries', id);
+                    alert('Enquiry removed');
+                    loadAdminData();
+                }
+            } catch (err) { alert('Error: ' + err.message); }
+        }
+
+        async function deleteUser(uid) {
+            if (!confirm('Are you sure you want to permanently delete this user from the platform?')) return;
+            try {
+                if (window.deleteDocument) {
+                    await window.deleteDocument('users', uid);
+                    alert('User banned and deleted.');
+                    loadAdminData();
+                }
+            } catch (err) { alert('Error: ' + err.message); }
+        }
+
+        async function deleteProduct(id) {
+            if (!confirm('Delete this product permanently?')) return;
+            try {
+                if (window.deleteDocument) {
+                    await window.deleteDocument('products', id);
+                    alert('Product deleted successfully');
+                    loadAdminData(); // reload tables
+                }
+            } catch (err) { 
+                console.error(err);
+                alert('Failed to delete product: ' + err.message); 
+            }
+        }
+
+        async function deletePost(id) {
+            if (!confirm('Delete this community post permanently?')) return;
+            try {
+                if (window.deleteDocument) {
+                    await window.deleteDocument('posts', id);
+                    alert('Post deleted successfully');
+                    loadAdminData(); // reload tables
+                }
+            } catch (err) { 
+                console.error(err);
+                alert('Failed to delete post: ' + err.message); 
+            }
+        }
+
+        async function approveProduct(id, status) {
+            try {
+                if (window.updateDocument) {
+                    await window.updateDocument('products', id, { approved: status });
+                    alert(status ? 'Product approved and is now live!' : 'Product hidden from marketplace');
+                    loadAdminData();
+                }
+            } catch (err) { alert('Approval failed: ' + err.message); }
+        }
+
+        async function approvePost(id, status) {
+            try {
+                if (window.updateDocument) {
+                    await window.updateDocument('posts', id, { approved: status });
+                    alert(status ? 'Post made live!' : 'Post hidden');
+                    loadAdminData();
+                }
+            } catch (err) { alert('Post update failed: ' + err.message); }
+        }
+
+        // Auto-login check (optional: if you want to remember admin)
+        window.onload = () => {
+            // Check if Firebase is ready
+            setTimeout(() => {
+                if (!window.db) {
+                    console.warn("⚠️ Firebase DB not yet initialized in window context");
+                }
+            }, 1000);
+        };
+    </script>
+</body>
+
+</html>

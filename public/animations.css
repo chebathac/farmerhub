@@ -1,107 +1,483 @@
-/* ==================== MODERN ANIMATIONS & PREMIUM UI ==================== */
+/* ============================================================
+   PREMIUM ANIMATION SYSTEM — Production Grade
+   ============================================================ */
 
-/* Smooth Section Transitions */
+/* ── Design Tokens ────────────────────────────────────────── */
+:root {
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-snap: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+
+  --dur-instant: 80ms;
+  --dur-fast: 160ms;
+  --dur-base: 320ms;
+  --dur-slow: 560ms;
+  --dur-glacial: 900ms;
+
+  --shadow-card-rest:
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 4px 8px rgba(0, 0, 0, 0.04);
+  --shadow-card-hover:
+    0 4px 8px rgba(0, 0, 0, 0.06),
+    0 16px 32px rgba(0, 0, 0, 0.10),
+    0 32px 56px rgba(0, 0, 0, 0.06);
+  --shadow-card-lifted:
+    0 8px 16px rgba(0, 0, 0, 0.08),
+    0 24px 48px rgba(0, 0, 0, 0.12),
+    0 48px 80px rgba(0, 0, 0, 0.08);
+}
+
+
+/* ── Page / Section Transitions ──────────────────────────── */
 .page {
   display: none;
   opacity: 0;
-  transform: translateY(20px);
-  transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.17, 0.67, 0.83, 0.67);
+  transform: translateY(16px) scale(0.994);
+  transition:
+    opacity var(--dur-slow) var(--ease-out-expo),
+    transform var(--dur-slow) var(--ease-out-expo);
+  will-change: opacity, transform;
 }
 
 .page:not(.hidden) {
   display: block;
   opacity: 1;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
 }
 
-/* Glassmorphism Utility */
+
+/* ── Glassmorphism ────────────────────────────────────────── */
 .glass-effect {
-  background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 0 0 0.5px rgba(255, 255, 255, 0.08) inset,
+    0 8px 32px rgba(0, 0, 0, 0.18),
+    0 2px 8px rgba(0, 0, 0, 0.10);
 }
 
-/* Floating Animation */
+.glass-effect--dark {
+  background: rgba(0, 0, 0, 0.30);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+
+/* ── Float ────────────────────────────────────────────────── */
 @keyframes float {
-  0% { transform: translateY(0px); }
-  50% { transform: translateY(-10px); }
-  100% { transform: translateY(0px); }
+
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+
+  33% {
+    transform: translateY(-10px) rotate(0.4deg);
+  }
+
+  66% {
+    transform: translateY(-6px) rotate(-0.3deg);
+  }
 }
 
 .floating {
-  animation: float 6s ease-in-out infinite;
+  animation: float 7s var(--ease-in-out-quart) infinite;
+  will-change: transform;
 }
 
-/* Staggered Fade In for Lists */
+/* Subtle float — use on UI elements where full float is too distracting */
+.floating--subtle {
+  animation: float 9s var(--ease-in-out-quart) infinite;
+  animation-delay: -3s;
+  /* offset from siblings */
+}
+
+
+/* ── Entrance Animations ──────────────────────────────────── */
+@keyframes gradientFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translateY(24px) scale(0.97);
+    filter: blur(2px);
   }
+
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes fadeInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fadeInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes fadeInRight {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+    filter: blur(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
   }
 }
 
 .animate-in {
-  animation: fadeInUp 0.6s ease-out forwards;
+  animation: fadeInUp var(--dur-slow) var(--ease-out-expo) both;
 }
 
-/* Card Hover Enhancements */
-.card, .cat-card, .banner-card, .product-card {
-  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+.animate-in-down {
+  animation: fadeInDown var(--dur-slow) var(--ease-out-expo) both;
 }
 
-.card:hover, .cat-card:hover, .banner-card:hover, .product-card:hover {
-  transform: translateY(-12px) scale(1.02);
-  box-shadow: 0 20px 40px rgba(0,0,0,0.12);
+.animate-in-left {
+  animation: fadeInLeft var(--dur-slow) var(--ease-out-expo) both;
 }
 
-/* Loading Shimmer Effect */
+.animate-in-right {
+  animation: fadeInRight var(--dur-slow) var(--ease-out-expo) both;
+}
+
+.animate-scale-in {
+  animation: scaleIn var(--dur-slow) var(--ease-spring) both;
+}
+
+/* Stagger helpers — apply to parent, children get auto-delay */
+.stagger-children>*:nth-child(1) {
+  animation-delay: 60ms;
+}
+
+.stagger-children>*:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.stagger-children>*:nth-child(3) {
+  animation-delay: 180ms;
+}
+
+.stagger-children>*:nth-child(4) {
+  animation-delay: 240ms;
+}
+
+.stagger-children>*:nth-child(5) {
+  animation-delay: 300ms;
+}
+
+.stagger-children>*:nth-child(6) {
+  animation-delay: 360ms;
+}
+
+.stagger-children>*:nth-child(7) {
+  animation-delay: 420ms;
+}
+
+.stagger-children>*:nth-child(8) {
+  animation-delay: 480ms;
+}
+
+.stagger-children>*:nth-child(n+9) {
+  animation-delay: 540ms;
+}
+
+
+/* ── Card Hover ───────────────────────────────────────────── */
+.card,
+.cat-card,
+.banner-card,
+.product-card {
+  box-shadow: var(--shadow-card-rest);
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    box-shadow var(--dur-base) var(--ease-out-expo),
+    border-color var(--dur-base) ease;
+  will-change: transform, box-shadow;
+  transform: translateZ(0);
+  /* promote to own layer early */
+}
+
+.card:hover,
+.cat-card:hover,
+.banner-card:hover,
+.product-card:hover {
+  transform: translateY(-10px) scale(1.015) translateZ(0);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.card:active,
+.cat-card:active,
+.banner-card:active,
+.product-card:active {
+  transform: translateY(-4px) scale(1.005) translateZ(0);
+  box-shadow: var(--shadow-card-rest);
+  transition-duration: var(--dur-fast);
+}
+
+
+/* ── Shimmer / Skeleton ───────────────────────────────────── */
 @keyframes shimmer {
-  0% { background-position: -468px 0; }
-  100% { background-position: 468px 0; }
+  from {
+    background-position: -600px 0;
+  }
+
+  to {
+    background-position: 600px 0;
+  }
 }
 
 .shimmer {
-  background: #f6f7f8;
-  background-image: linear-gradient(to right, #f6f7f8 0%, #edeef1 20%, #f6f7f8 40%, #f6f7f8 100%);
-  background-repeat: no-repeat;
-  background-size: 800px 104px;
-  display: inline-block;
   position: relative;
-  animation: shimmer 1.5s linear infinite forwards;
+  overflow: hidden;
+  background-color: #eef0f3;
+  border-radius: inherit;
 }
 
-/* Button Micro-interactions */
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(105deg,
+      transparent 0%,
+      transparent 35%,
+      rgba(255, 255, 255, 0.65) 50%,
+      transparent 65%,
+      transparent 100%);
+  background-size: 600px 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.6s var(--ease-in-out-quart) infinite;
+}
+
+
+/* ── Button Micro-interactions ────────────────────────────── */
 .btn {
   position: relative;
   overflow: hidden;
-  transition: all 0.3s ease;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--dur-fast) var(--ease-spring),
+    box-shadow var(--dur-fast) ease,
+    background var(--dur-base) ease,
+    color var(--dur-base) ease;
+  will-change: transform;
 }
 
-.btn:after {
+/* Hover lift */
+.btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+/* Press down */
+.btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.975);
+  transition-duration: var(--dur-instant);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Ripple ink — purely CSS, no JS required */
+.btn::before {
   content: '';
   position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 5px;
-  height: 5px;
-  background: rgba(255, 255, 255, 0.5);
+  inset: 0;
+  background: radial-gradient(circle at var(--ripple-x, 50%) var(--ripple-y, 50%),
+      rgba(255, 255, 255, 0.30) 0%,
+      transparent 60%);
   opacity: 0;
-  border-radius: 100%;
-  transform: scale(1, 1) translate(-50%);
-  transform-origin: 50% 50%;
+  transform: scale(0);
+  transition:
+    transform 0.5s var(--ease-out-expo),
+    opacity 0.5s ease;
+  pointer-events: none;
 }
 
-.btn:active:after {
-  animation: ripple 0.6s ease-out;
+.btn:active::before {
+  transform: scale(3);
+  opacity: 1;
+  transition-duration: var(--dur-instant), var(--dur-instant);
 }
 
 @keyframes ripple {
-  0% { transform: scale(0, 0); opacity: 0.5; }
-  100% { transform: scale(40, 40); opacity: 0; }
+  0% {
+    transform: scale(0, 0);
+    opacity: 0.45;
+  }
+
+  80% {
+    transform: scale(32, 32);
+    opacity: 0.08;
+  }
+
+  100% {
+    transform: scale(40, 40);
+    opacity: 0;
+  }
+}
+
+
+/* ── Cart / Badge Bounce ──────────────────────────────────── */
+@keyframes cartBounce {
+  0% {
+    transform: scale(1);
+  }
+
+  28% {
+    transform: scale(1.28);
+  }
+
+  52% {
+    transform: scale(0.92);
+  }
+
+  72% {
+    transform: scale(1.10);
+  }
+
+  88% {
+    transform: scale(0.97);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+.cart-bounce {
+  animation: cartBounce 0.55s var(--ease-out-expo) forwards;
+  will-change: transform;
+}
+
+
+/* ── Pulse (notification dot, live indicator) ─────────────── */
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.85);
+    box-shadow: 0 0 0 0 rgba(var(--pulse-color, 59 130 246), 0.7);
+  }
+
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 10px rgba(var(--pulse-color, 59 130 246), 0);
+  }
+
+  100% {
+    transform: scale(0.85);
+    box-shadow: 0 0 0 0 rgba(var(--pulse-color, 59 130 246), 0);
+  }
+}
+
+.pulse {
+  animation: pulse-ring 2s var(--ease-in-out-quart) infinite;
+  will-change: box-shadow;
+}
+
+
+/* ── Typing / Ellipsis Indicator ─────────────────────────── */
+@keyframes typing-dot {
+
+  0%,
+  80%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0.35;
+  }
+
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.typing-indicator span {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: typing-dot 1.2s var(--ease-in-out-quart) infinite;
+}
+
+.typing-indicator span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.typing-indicator span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+
+/* ── Scroll-reveal (IntersectionObserver hook) ─────────────
+   Add .reveal to elements, then toggle .revealed via JS:
+   observer.observe(el) → el.classList.add('revealed')
+   ─────────────────────────────────────────────────────────── */
+.reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity var(--dur-slow) var(--ease-out-expo),
+    transform var(--dur-slow) var(--ease-out-expo);
+}
+
+.reveal.revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Respect user preference */
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

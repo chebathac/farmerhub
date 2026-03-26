@@ -307,6 +307,7 @@
                             <th>Email</th>
                             <th>Role</th>
                             <th>ID</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -355,20 +356,23 @@
             const btn = document.getElementById('adminLoginBtn');
             const error = document.getElementById('loginError');
 
-            // Specific check for Super Admin
-            if (email !== 'admin123@gmail.com' && email !== 'admin@123@gmail.com') {
-                error.textContent = "Unauthorized Admin Email";
-                error.classList.remove('hidden');
-                return;
-            }
-
             try {
                 btn.disabled = true;
                 btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Authenticating...';
                 
-                // Use Firebase Auth
+                // Use Firebase Auth for initial identity validation
                 const userCredential = await firebase.auth().signInWithEmailAndPassword(email, password);
                 const user = userCredential.user;
+
+                // Verify the user actually has the "admin" role stored in MongoDB
+                if (window.getDocument) {
+                    const userDoc = await window.getDocument('users', user.uid);
+                    if (!userDoc || userDoc.userType !== 'admin') {
+                        // Keep them logged out of Firebase auth entirely if they lack permission
+                        await firebase.auth().signOut();
+                        throw new Error('Account does not have admin privileges stored in the DB.');
+                    }
+                }
 
                 // Success
                 document.getElementById('adminLoginOverlay').classList.add('hidden');
@@ -376,7 +380,11 @@
                 loadAdminData();
             } catch (err) {
                 console.error(err);
-                error.textContent = "Invalid Login Credentials";
+                if (err.message && err.message.includes('admin privileges')) {
+                    error.textContent = err.message;
+                } else {
+                    error.textContent = "Invalid Login Credentials or unauthorized";
+                }
                 error.classList.remove('hidden');
             } finally {
                 btn.disabled = false;
@@ -522,6 +530,11 @@
                                     <td>${u.email || 'N/A'}</td>
                                     <td><span style="background: #e8f5e9; color: #1b5e20; padding: 2px 6px; border-radius: 4px; font-size: 12px;">${u.userType || u.role || 'user'}</span></td>
                                     <td><code>${u.uid || u.id}</code></td>
+                                    <td>
+                                        <button class="btn-danger" style="padding: 4px 8px;" onclick="deleteUser('${u.uid || u.id}')" ${u.userType === 'admin' ? 'disabled' : ''}>
+                                            <i class="fa-solid fa-user-xmark"></i> Ban User
+                                        </button>
+                                    </td>
                                 </tr>
                             `;
                         });
@@ -570,6 +583,17 @@
                 if (window.deleteDocument) {
                     await window.deleteDocument('enquiries', id);
                     alert('Enquiry removed');
+                    loadAdminData();
+                }
+            } catch (err) { alert('Error: ' + err.message); }
+        }
+
+        async function deleteUser(uid) {
+            if (!confirm('Are you sure you want to permanently delete this user from the platform?')) return;
+            try {
+                if (window.deleteDocument) {
+                    await window.deleteDocument('users', uid);
+                    alert('User banned and deleted.');
                     loadAdminData();
                 }
             } catch (err) { alert('Error: ' + err.message); }

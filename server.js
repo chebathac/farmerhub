@@ -11,6 +11,9 @@ const Post = require('./models/Post');
 const Order = require('./models/Order');
 const User = require('./models/User');
 const Enquiry = require('./models/Enquiry');
+const Payment = require('./models/Payment');
+const Category = require('./models/Category'); // Added Category model
+const Subscription = require('./models/Subscription'); // 🔗 Subscription model
 
 // Import email functions (Prefer SMTP over Resend)
 let emailFunctions = null;
@@ -40,8 +43,137 @@ dotenv.config();
 // Connect to MongoDB
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/farmerhub';
 mongoose.connect(MONGO_URI)
-  .then(() => console.log('✅ Connected to MongoDB'))
+  .then(() => {
+    console.log('✅ Connected to MongoDB');
+    seedDatabase();
+  })
   .catch(err => console.error('❌ MongoDB connection error:', err));
+
+// --- SEED DATABASE ---
+async function seedDatabase() {
+    try {
+        const categoryCount = await Category.countDocuments();
+        const productCount = await Product.countDocuments();
+        const farmersCount = await User.countDocuments({ userType: 'farmer' });
+
+        const fs = require('fs');
+        const path = require('path');
+        const dataPath = path.join(__dirname, 'data.json');
+        
+        if (!fs.existsSync(dataPath)) {
+            console.warn('⚠️ data.json not found. Skipping database seeding.');
+            return;
+        }
+        const data = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
+
+        if (categoryCount === 0) {
+            console.log('🌱 Seeding Categories...');
+            const categories = [
+                { name: 'Grains & Pulses', slug: 'grains', icon: '🌾' },
+                { name: 'Vegetables', slug: 'vegetables', icon: '🥦' },
+                { name: 'Fruits', slug: 'fruits', icon: '🍎' },
+                { name: 'Seeds', slug: 'seeds', icon: '🌱' },
+                { name: 'Fertilizers', slug: 'fertilizers', icon: '🧪' },
+                { name: 'Equipment', slug: 'equipment', icon: '🚜' }
+            ];
+            await Category.insertMany(categories);
+            console.log(`✅ Seeded ${categories.length} categories`);
+        }
+
+        if (farmersCount === 0 && data.farmers) {
+          console.log('🌱 Seeding Farmers (Users)...');
+          const farmersToSeed = data.farmers.map(f => ({
+            uid: `farmer_${f.id}`,
+            email: `farmer${f.id}@example.com`,
+            displayName: f.name,
+            userType: 'farmer',
+            phone: f._contact?.phone,
+            address: f.location?.text
+          }));
+          await User.insertMany(farmersToSeed);
+          console.log(`✅ Seeded ${farmersToSeed.length} farmers`);
+        }
+
+        if (productCount === 0) {
+            console.log('📦 Seeding Products...');
+            const cats = await Category.find();
+            
+            // Map categories to IDs
+            const catMap = {};
+            cats.forEach(c => catMap[c.slug] = c._id);
+            const defaultCatId = cats.length > 0 ? cats[0]._id : null;
+
+            if (!defaultCatId) {
+                console.error('❌ No categories found to link products. Skipping product seeding.');
+                return;
+            }
+
+            const seedProducts = [];
+
+            // Seed Marketplace Products (from data.json "products")
+            if (data.products) {
+                data.products.forEach(p => {
+                    seedProducts.push({
+                        name: p.name,
+                        price: p.price,
+                        originalPrice: p.originalPrice || p.price,
+                        discount: p.discount || 0,
+                        quantity: 100,
+                        unit: 'piece',
+                        category: catMap['seeds'] || defaultCatId, // Defaulting for simple products
+                        images: [{ url: p.image || 'https://via.placeholder.com/300?text=' + encodeURIComponent(p.name), isPrimary: true }],
+                        status: 'Active',
+                        seller: {
+                            id: 'admin_seed',
+                            name: 'FarmerHub Official',
+                            verified: true
+                        }
+                    });
+                });
+            }
+
+            // Seed Farmer Products (from data.json "farmers -> products")
+            if (data.farmers) {
+                data.farmers.forEach(farmer => {
+                    if (farmer.products) {
+                        farmer.products.forEach(p => {
+                            const slug = p.category.toLowerCase().includes('grain') ? 'grains' : 
+                                         p.category.toLowerCase().includes('veg') ? 'vegetables' : 
+                                         p.category.toLowerCase().includes('fruit') ? 'fruits' : 'seeds'; // Fallback
+                            
+                            seedProducts.push({
+                                name: p.name,
+                                price: p.price,
+                                quantity: p.qty || 50,
+                                unit: p.unit || 'kg',
+                                category: catMap[slug] || defaultCatId,
+                                grade: p.grade || 'A',
+                                harvest: { harvestedAt: p.harvestDate ? new Date(p.harvestDate) : new Date() },
+                                images: [{ url: p.image || 'https://via.placeholder.com/300?text=' + encodeURIComponent(p.name), isPrimary: true }],
+                                status: 'Active',
+                                seller: {
+                                    id: `farmer_${farmer.id}`,
+                                    name: farmer.name,
+                                    verified: true
+                                }
+                            });
+                        });
+                    }
+                });
+            }
+
+            if (seedProducts.length > 0) {
+                await Product.insertMany(seedProducts);
+                console.log(`✅ Seeded ${seedProducts.length} products`);
+            } else {
+                console.log('No products to seed.');
+            }
+        }
+        console.log('✅ Database Seeding Complete');
+    } catch (err) {
+        console.error('❌ Error seeding database:', err);
+    }
+}
 
 const app = express();
 app.use(cors());
@@ -95,9 +227,9 @@ app.post('/api/ai', async (req, res) => {
 // Simple Admin Auth Middleware
 const adminAuth = (req, res, next) => {
   const adminToken = req.headers['x-admin-token'];
-  // For production, this should be a secure token, JWT, or database check.
-  // Here we use a predefined 'admin-secret' as a basic rule.
-  if (adminToken === 'super-secret-admin-key') {
+  const ADMIN_SECRET = process.env.ADMIN_SECRET || 'super-secret-admin-key';
+  
+  if (adminToken === ADMIN_SECRET) {
     next();
   } else {
     res.status(403).json({ error: 'Access Denied: Admins Only' });
@@ -115,31 +247,87 @@ const userAuth = (req, res, next) => {
   }
 };
 
-// ==================== MONGODB CRUD ENDPOINTS ====================
+// ==================== SUBSCRIPTION ENDPOINTS ====================
 
-// --- Products ---
-app.get('/api/products', async (req, res) => {
+// Get User Subscription
+app.get('/api/subscriptions/:userId', async (req, res) => {
   try {
-    const products = await Product.find().sort({ createdAt: -1 });
-    res.json(products);
+    let sub = await Subscription.findOne({ userId: req.params.userId });
+    if (!sub) {
+        // Return default free plan
+        return res.json({
+            plan: { id: 'free', name: 'Harvest Basic', price: 0 },
+            status: 'active',
+            features: { maxProducts: 5, commissionRate: 0.10 }
+        });
+    }
+    res.json(sub);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+// Update/Create Subscription
+app.post('/api/subscriptions', async (req, res) => {
+  const { userId, planId } = req.body;
+  
+  const planDetails = {
+    'free':   { name: 'Harvest Basic', price: 0, maxProducts: 5, commissionRate: 0.10 },
+    'pro':    { name: 'Farmer Pro', price: 399, maxProducts: 50, commissionRate: 0.05 },
+    'enterprise': { name: 'Agri Enterprise', price: 1999, maxProducts: 1000, commissionRate: 0.02 }
+  };
+
+  const plan = planDetails[planId || 'free'];
+
+  try {
+    let sub = await Subscription.findOneAndUpdate(
+      { userId },
+      { 
+        userId, 
+        plan: { id: planId, name: plan.name, price: plan.price },
+        status: 'active',
+        features: { maxProducts: plan.maxProducts, commissionRate: plan.commissionRate },
+        activatedAt: new Date(),
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30 days
+      },
+      { upsert: true, new: true }
+    );
+    res.json(sub);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Products API
+app.get('/api/products', async (req, res) => {
+    try {
+        const products = await Product.find({ status: 'Active' }).populate('category');
+        res.json(products);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // Protected Rule: Only farmers (to add their own) or admins can create products
 app.post('/api/products', userAuth, async (req, res) => {
-  try {
-    // Basic Rule check: User must provide a valid product name and price
-    if (!req.body.name || !req.body.price) {
-      return res.status(400).json({ error: 'Validation Rule Failed: Name and Price are mandatory.' });
+    try {
+        // Basic Rule check: User must provide a valid product name and price
+        if (!req.body.name || !req.body.price) {
+            return res.status(400).json({ error: 'Validation Rule Failed: Name and Price are mandatory.' });
+        }
+
+        // Ensure category is a valid ID if provided as string
+        if (req.body.category && typeof req.body.category === 'string' && req.body.category.length < 24) {
+             const cat = await Category.findOne({ slug: req.body.category.toLowerCase() });
+             if (cat) req.body.category = cat._id;
+        }
+        
+        const product = new Product(req.body);
+        await product.save();
+        res.status(201).json(product);
+    } catch (err) {
+        res.status(400).json({ error: err.message });
     }
-    const product = new Product(req.body);
-    await product.save();
-    res.status(201).json(product);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
 });
 
 // Admin-Only Rule: Only admins can perform arbitrary product deletion
@@ -153,12 +341,47 @@ app.delete('/api/products/:id', adminAuth, async (req, res) => {
   }
 });
 
+// Admin-Only Rule: Update product status (approve/reject/pending)
+app.patch('/api/products/:id', adminAuth, async (req, res) => {
+  try {
+    const updated = await Product.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Product not found' });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // --- Users (MongoDB Profiles) ---
 app.get('/api/users/:uid', async (req, res) => {
   try {
     const user = await User.findOne({ uid: req.params.uid });
     if (!user) return res.status(404).json({ error: 'User profile not found in MongoDB' });
     res.json(user);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/users/:uid', adminAuth, async (req, res) => {
+  try {
+    const deletedUser = await User.findOneAndDelete({ uid: req.params.uid });
+    if (!deletedUser) return res.status(404).json({ error: 'User not found' });
+    res.json({ success: true, message: 'User deleted via Admin Panel' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin-Only: Get all users
+app.get('/api/users', async (req, res) => {
+  try {
+    const users = await User.find().sort({ 'metadata.createdAt': -1 });
+    res.json(users);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -221,6 +444,21 @@ app.delete('/api/posts/:id', adminAuth, async (req, res) => {
   }
 });
 
+// Admin-Only Rule: Update post status (approve/reject/pending)
+app.patch('/api/posts/:id', adminAuth, async (req, res) => {
+  try {
+    const updated = await Post.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true, runValidators: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Post not found' });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // --- Orders ---
 app.post('/api/orders', userAuth, async (req, res) => {
   try {
@@ -269,6 +507,88 @@ app.delete('/api/enquiries/:id', adminAuth, async (req, res) => {
   try {
     await Enquiry.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: 'Enquiry deleted' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Payments ---
+// Save a new payment record (called after Razorpay order creation)
+app.post('/api/payments', async (req, res) => {
+  try {
+    const payment = new Payment(req.body);
+    await payment.save();
+    res.status(201).json(payment);
+  } catch (err) {
+    // If duplicate razorpayOrderId, update instead
+    if (err.code === 11000) {
+      const updated = await Payment.findOneAndUpdate(
+        { razorpayOrderId: req.body.razorpayOrderId },
+        { $set: req.body },
+        { new: true }
+      );
+      return res.json(updated);
+    }
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Verify & mark payment as paid
+app.post('/api/payments/verify', async (req, res) => {
+  try {
+    const { razorpayOrderId, razorpayPaymentId, razorpaySignature, verified } = req.body;
+    const updated = await Payment.findOneAndUpdate(
+      { razorpayOrderId },
+      { $set: { razorpayPaymentId, razorpaySignature, verified: !!verified, status: verified ? 'paid' : 'failed' } },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Payment record not found' });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Get all payment records
+app.get('/api/admin/payments', adminAuth, async (req, res) => {
+  try {
+    const payments = await Payment.find().sort({ createdAt: -1 });
+    res.json(payments);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get payments by user
+app.get('/api/payments/user/:userId', async (req, res) => {
+  try {
+    const payments = await Payment.find({ userId: req.params.userId }).sort({ createdAt: -1 });
+    res.json(payments);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get orders by user
+app.get('/api/orders/user/:userId', async (req, res) => {
+  try {
+    const orders = await Order.find({ userId: req.params.userId }).sort({ createdAt: -1 });
+    res.json(orders);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Update order status
+app.patch('/api/orders/:id', adminAuth, async (req, res) => {
+  try {
+    const updated = await Order.findByIdAndUpdate(
+      req.params.id,
+      { $set: req.body },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Order not found' });
+    res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -369,7 +689,7 @@ app.post('/api/send-email', async (req, res) => {
 
 // Create payment order
 app.post('/api/create-order', async (req, res) => {
-  const { amount, currency = 'INR', receipt, notes } = req.body;
+  const { amount, currency = 'INR', receipt, notes, orderId, userId, userEmail } = req.body;
 
   if (!amount) {
     return res.status(400).json({ error: 'Amount required' });
@@ -384,6 +704,19 @@ app.post('/api/create-order', async (req, res) => {
       receipt: receipt || `order_${Date.now()}`,
       notes: notes || {}
     });
+
+    // Persistent state: Save Payment record as 'created'
+    const newPayment = new Payment({
+      razorpayOrderId: order.id,
+      orderId: orderId,
+      userId: userId,
+      userEmail: userEmail,
+      amount: order.amount,
+      amountInRupees: order.amount / 100,
+      currency: order.currency,
+      status: 'created'
+    });
+    await newPayment.save();
 
     res.json({
       success: true,
@@ -415,16 +748,37 @@ app.post('/api/verify-payment', async (req, res) => {
 
     if (isValid) {
       // Get payment details
-      const payment = await paymentFunctions.getPaymentDetails(paymentId);
+      const paymentDetails = await paymentFunctions.getPaymentDetails(paymentId);
+      
+      // Update Payment record in MongoDB
+      await Payment.findOneAndUpdate(
+        { razorpayOrderId: orderId },
+        { 
+          $set: { 
+            razorpayPaymentId: paymentId, 
+            razorpaySignature: signature, 
+            verified: true, 
+            status: 'paid',
+            method: paymentDetails.method 
+          } 
+        }
+      );
+
       res.json({
         success: true,
         verified: true,
         paymentId: paymentId,
-        amount: payment.amount,
-        status: payment.status,
-        method: payment.method
+        amount: paymentDetails.amount,
+        status: paymentDetails.status,
+        method: paymentDetails.method
       });
     } else {
+      // Mark as failed in DB
+      await Payment.findOneAndUpdate(
+        { razorpayOrderId: orderId },
+        { $set: { status: 'failed', verified: false } }
+      );
+
       res.status(400).json({
         success: false,
         verified: false,

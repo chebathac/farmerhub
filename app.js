@@ -1,4 +1,67 @@
-// ==================== DATA & VARIABLES ====================
+/**
+ * GEOLOCATION & ADDRESS DETECTION
+ * Uses the browser Geolocation API and Nominatim for Reverse Geocoding
+ */
+async function detectUserLocation(context = 'origin') {
+    if (!navigator.geolocation) {
+        alert("Geolocation is not supported by your browser");
+        return;
+    }
+
+    const btn = event?.target || document.querySelector(`button[onclick*="${context}"]`);
+    const originalText = btn ? btn.innerHTML : "Detect Location";
+    if (btn) btn.innerHTML = "⏳ Detecting...";
+
+    navigator.geolocation.getCurrentPosition(async (position) => {
+        const { latitude, longitude } = position.coords;
+        console.log(`📍 Detected Coords: ${latitude}, ${longitude}`);
+
+        try {
+            // Reverse Geocoding using Nominatim (Free, no API key required for low volume)
+            const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`);
+            const data = await response.json();
+
+            if (data && data.address) {
+                const state = data.address.state || data.address.province || "";
+                const district = data.address.state_district || data.address.county || data.address.city || "";
+                const village = data.address.suburb || data.address.neighborhood || data.address.town || "";
+
+                if (context === 'origin') {
+                    if (document.getElementById('originState')) document.getElementById('originState').value = state;
+                    if (document.getElementById('originDistrict')) document.getElementById('originDistrict').value = district;
+                } else if (context === 'insurance') {
+                    if (document.getElementById('insFarmLocation')) document.getElementById('insFarmLocation').value = village || district;
+                    if (document.getElementById('insDistrict')) document.getElementById('insDistrict').value = district;
+                }
+                
+                showToast(`📍 Location detected: ${district}, ${state}`);
+            }
+        } catch (error) {
+            console.error("Reverse geocoding failed:", error);
+            showToast("⚠️ Could not resolve address, please enter manually.", "error");
+        } finally {
+            if (btn) btn.innerHTML = originalText;
+        }
+    }, (error) => {
+        console.error("Geolocation error:", error);
+        alert("Please enable location permissions in your browser to use this feature.");
+        if (btn) btn.innerHTML = originalText;
+    });
+}
+
+function showToast(message, type = 'success') {
+    // Simple toast implementation or use existing if any
+    console.log(`TOAST [${type}]: ${message}`);
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.style.cssText = `position: fixed; bottom: 20px; right: 20px; padding: 12px 24px; background: ${type === 'success' ? '#2e7d32' : '#d32f2f'}; color: white; border-radius: 8px; z-index: 10000; box-shadow: 0 4px 12px rgba(0,0,0,0.15); animation: slideIn 0.3s ease-out;`;
+    toast.innerHTML = message;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+        toast.style.animation = 'slideOut 0.3s ease-in';
+        setTimeout(() => toast.remove(), 300);
+    }, 4000);
+}
 let cart = [];
 let currentUser = null;
 let currentUserPhone = null;
@@ -7,7 +70,9 @@ let isLoggedIn = false;
 
 // ==================== DATABASE CONFIGURATION ====================
 let useFirestore = true;
-// const API_BASE_URL = 'http://localhost:3000/api'; // Disabling local API
+const API_BASE_URL = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+    ? 'http://localhost:3000/api' 
+    : '/api'; // Fallback to current relative path if hosted properly
 
 function getFirebaseAuth() {
   if (typeof firebase === 'undefined' || !firebase.auth) return null;
@@ -21,50 +86,38 @@ function getFirestoreDb() {
 
 async function fetchProductsFromFirestore() {
   try {
-    const db = getFirestoreDb();
-    if (db) {
-        let query;
-        // If admin, show all products. Otherwise show only approved ones.
-        if (window.currentUserType === 'admin') {
-            query = db.collection('products').orderBy('timestamp', 'desc');
+    const data = await window.getAllDocuments('products');
+    if (data) {
+        // Filter based on role
+        if (window.currentUserType !== 'admin') {
+            products = data.filter(p => p.approved === true);
         } else {
-            query = db.collection('products').where('approved', '==', true);
-        }
-        
-        const snapshot = await query.get();
-        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        if (data) {
             products = data;
-            renderMarketplace();
         }
+        renderMarketplace();
     }
   } catch (err) {
-    console.warn('Firestore products fetch failed:', err);
+    console.warn('MongoDB products fetch failed:', err);
   }
   return products;
 }
 
 async function fetchCommunityPostsFromFirestore() {
   try {
-    const db = getFirestoreDb();
-    if (db) {
-        let query;
-        if (window.currentUserType === 'admin') {
-            query = db.collection('posts').orderBy('time', 'desc');
-        } else {
-            query = db.collection('posts').where('approved', '==', true).orderBy('time', 'desc');
+    const data = await window.getAllDocuments('posts');
+    if (data) {
+        communityPosts.length = 0; // Clear existing
+        
+        let filteredData = data;
+        if (window.currentUserType !== 'admin') {
+            filteredData = data.filter(p => p.approved === true);
         }
-
-        const snapshot = await query.get();
-        const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        if (data) {
-            communityPosts.length = 0; // Clear existing
-            data.forEach(p => communityPosts.push(p));
-            renderCommunityPosts();
-        }
+        
+        filteredData.forEach(p => communityPosts.push(p));
+        renderCommunityPosts();
     }
   } catch (err) {
-    console.warn('Firestore posts fetch failed:', err);
+    console.warn('MongoDB posts fetch failed:', err);
   }
 }
 
@@ -161,18 +214,15 @@ async function fetchAppData() {
     await fetchProductsFromFirestore();
     await fetchCommunityPostsFromFirestore();
     
-    // Also try to load farmers from Firestore
+    // Also try to load farmers from MongoDB
     try {
-        const db = getFirestoreDb();
-        if (db) {
-            const fireFarmers = await db.collection('users').where('userType', '==', 'farmer').get();
-            const onlyFarmers = fireFarmers.docs.map(doc => ({ uid: doc.id, ...doc.data() }));
-            if (onlyFarmers.length > 0) {
-                // Merge or replace
-                farmers = [...farmers, ...onlyFarmers.filter(ff => !farmers.find(f => f.uid === ff.uid))];
-            }
+        const usersData = await window.getAllDocuments('users');
+        if (usersData && usersData.length > 0) {
+            const onlyFarmers = usersData.filter(u => u.userType === 'farmer');
+            // Merge or replace
+            farmers = [...farmers, ...onlyFarmers.filter(ff => !farmers.find(f => f.uid === ff.uid))];
         }
-    } catch (e) { console.warn('No farmers in Firestore yet'); }
+    } catch (e) { console.warn('No farmers in MongoDB yet'); }
 
     console.log('✅ Application data loaded successfully from Firestore');
   } catch (err) {
@@ -265,7 +315,109 @@ let _chartsInitialized = false;
 function initDashboardCharts() {
   if (typeof Chart === 'undefined') return;
 
-  // --- Line Chart: Monthly Revenue ---
+  // --- ENHANCED SELL FORM LOGIC ---
+function goToSellStep(step) {
+    // Hide all steps
+    document.getElementById('sellStep1').classList.add('hidden');
+    document.getElementById('sellStep2').classList.add('hidden');
+    document.getElementById('sellStep3').classList.add('hidden');
+    
+    // Deactivate all step indicators
+    document.querySelectorAll('.form-stepper .step').forEach(s => s.classList.remove('active'));
+    
+    // Show target step
+    document.getElementById(`sellStep${step}`).classList.remove('hidden');
+    document.getElementById(`step${step}`).classList.add('active');
+    
+    // Animate the form container
+    const form = document.querySelector('.sell-form');
+    form.classList.add('animate-scale-in');
+    setTimeout(() => form.classList.remove('animate-scale-in'), 600);
+}
+
+function previewEnhancedImages(event) {
+    const container = document.getElementById('enhancedPreviewContainer');
+    container.innerHTML = '';
+    const files = event.target.files;
+    
+    if (files.length > 5) {
+        alert("Maximum 5 images allowed");
+        event.target.value = '';
+        return;
+    }
+
+    Array.from(files).forEach(file => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const div = document.createElement('div');
+            div.className = 'preview-item animate-scale-in';
+            div.innerHTML = `<img src="${e.target.result}" style="width: 80px; height: 80px; object-fit: cover; border-radius: 8px; border: 2px solid #10b981;">`;
+            container.appendChild(div);
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function submitEnhancedSellForm(event) {
+    event.preventDefault();
+    if (!currentUser) {
+        showAuthModal();
+        return;
+    }
+
+    const btn = event.target.querySelector('button[type="submit"]');
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '⌛ Listing Crop...';
+    btn.disabled = true;
+
+    try {
+        const productData = {
+            name: document.getElementById('productName').value,
+            category: document.getElementById('productCategory').value,
+            harvestDate: document.getElementById('harvestDate').value,
+            description: document.getElementById('productDescription').value,
+            price: parseFloat(document.getElementById('productPrice').value),
+            unit: document.getElementById('productUnit').value,
+            quantity: parseFloat(document.getElementById('productQuantity').value),
+            grade: document.getElementById('productGrade').value,
+            location: currentUser.location || 'Unknown',
+            farmerId: currentUser.uid,
+            farmerName: currentUser.displayName || 'Anonymous Farmer',
+            approved: false, // Admin needs to approve
+            createdAt: new Date()
+        };
+
+        // In a real app, we'd upload images to Firebase Storage or similar
+        // For MVP, we'll store the object in MongoDB
+        const response = await fetch(`${API_BASE_URL}/api/products`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(productData)
+        });
+
+        if (response.ok) {
+            Swal.fire({
+                title: 'Listing Successful!',
+                text: 'Your crop has been listed and is pending admin approval.',
+                icon: 'success',
+                confirmButtonColor: '#10b981'
+            });
+            event.target.reset();
+            goToSellStep(1);
+            showSection('home');
+        } else {
+            throw new Error('Failed to list product');
+        }
+    } catch (error) {
+        console.error('Error listing product:', error);
+        Swal.fire('Error', 'Could not list product. Please try again.', 'error');
+    } finally {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+    }
+}
   const revenueCtx = document.getElementById('revenueChart');
   if (revenueCtx && !revenueCtx._chartInstance) {
     revenueCtx._chartInstance = new Chart(revenueCtx, {
@@ -1936,15 +2088,18 @@ async function initiateRazorpayPayment(totalAmount, userData, method) {
     showNotification('🔗 Connecting to secure payment gateway...', 'info');
 
     // 1. Create order on the server
-    const response = await fetch('http://localhost:3000/api/create-order', {
+    const response = await fetch(`${API_BASE_URL}/create-order`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        amount: totalAmount * 100, // Razorpay expects amount in paise
+        amount: Math.round(totalAmount * 100), // Ensuring integer paise
         currency: 'INR',
-        receipt: window.currentOrder.orderId
+        receipt: window.currentOrder.orderId,
+        orderId: window.currentOrder.orderId,
+        userId: auth?.currentUser?.uid || 'guest',
+        userEmail: userData.email
       })
     });
 
@@ -1980,7 +2135,7 @@ async function initiateRazorpayPayment(totalAmount, userData, method) {
       handler: async function (response) {
         // 3. Verify payment on the server
         showNotification('🛡️ Verifying payment...', 'info');
-        const verifyRes = await fetch('http://localhost:3000/api/verify-payment', {
+        const verifyRes = await fetch(`${API_BASE_URL}/verify-payment`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
@@ -2389,42 +2544,81 @@ function renderMarketplace(filteredProducts = null) {
   productsList.innerHTML = '';
 
   if (displayProducts.length === 0) {
-    productsList.innerHTML = '<div style="grid-column: 1/-1; text-align: center; padding: 40px; color: #666;">No products found.</div>';
+    productsList.innerHTML = `
+      <div style="grid-column: 1/-1; text-align: center; padding: 60px; border-radius: 20px;" class="glass-effect">
+        <div style="font-size: 48px; margin-bottom: 20px;">📦</div>
+        <h3>No Crops Found</h3>
+        <p>Try adjusting your search or filters to find what you're looking for.</p>
+      </div>
+    `;
     return;
   }
 
-  displayProducts.forEach(product => {
+  displayProducts.forEach((product, index) => {
     const productCard = document.createElement('div');
-    productCard.className = 'product-card';
+    productCard.className = 'product-card glass-effect animate-in';
+    productCard.style.animationDelay = `${index * 50}ms`;
 
-    // Check if current user is the seller or an admin to show delete button
     const canDelete = (currentUserType === 'admin') || (auth.currentUser && product.sellerId === auth.currentUser.uid);
-    const deleteBtn = canDelete ? `<button class="btn btn-error btn-small" style="position: absolute; top: 10px; right: 10px; z-index: 10;" onclick="deleteProduct('${product.id}', '${product.name}')">🗑️</button>` : '';
+    const deleteBtn = canDelete ? `<button class="delete-btn-circle" onclick="deleteProduct('${product.id}', '${product.name}')"><i class="fa-solid fa-trash"></i></button>` : '';
 
-    // Handle multiple images - show first one or default
-    let imageHtml = '';
+    // Image logic
+    let primaryImage = '📦';
     if (product.images && product.images.length > 0) {
-        imageHtml = `<img src="${product.images[0]}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 8px;">`;
-    } else if (product.image && (product.image.startsWith('http') || product.image.startsWith('data:'))) {
-        imageHtml = `<img src="${product.image}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 8px;">`;
-    } else {
-        imageHtml = product.image || '📦';
+        const img = typeof product.images[0] === 'string' ? product.images[0] : product.images[0].url;
+        primaryImage = `<img src="${img}" style="width: 100%; height: 100%; object-fit: cover;">`;
+    } else if (product.image) {
+        primaryImage = (product.image.startsWith('http') || product.image.startsWith('data:')) 
+            ? `<img src="${product.image}" style="width: 100%; height: 100%; object-fit: cover;">`
+            : `<span style="font-size: 64px;">${product.image}</span>`;
     }
 
-    productCard.style.position = 'relative';
+    // New Data Badges
+    const gradeBadge = product.grade ? `<span class="badge badge-grade">Grade ${product.grade}</span>` : '';
+    const organicBadge = product.isOrganic ? `<span class="badge badge-organic">🌿 Organic</span>` : '';
+    const harvestDate = product.harvest?.harvestedAt ? new Date(product.harvest.harvestedAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : 'Fresh';
+
     productCard.innerHTML = `
       ${deleteBtn}
-      <div style="height: 200px; background: #e8f5e9; display: flex; align-items: center; justify-content: center; font-size: 48px; border-radius: 8px; margin-bottom: 12px; overflow: hidden;">
-        ${imageHtml}
+      <div class="product-image-wrapper">
+        ${primaryImage}
+        <div class="product-badges-overlay">
+            ${gradeBadge}
+            ${organicBadge}
+        </div>
       </div>
-      <div class="product-farmer-badge" style="display: flex; align-items: center; gap: 5px; margin-bottom: 8px;">
-          <span style="font-size: 10px; background: #e8f5e9; color: #2e7d32; padding: 2px 6px; border-radius: 10px; font-weight: 700;">✅ VERIFIED FARMER</span>
-          <span style="font-size: 10px; color: #ffa000; font-weight: 700;">★ ${product.rating || '5.0'}</span>
+      
+      <div class="product-info">
+        <div class="seller-mini">
+            <span class="seller-name">👨‍🌾 ${product.seller?.name || product.sellerName || 'Local Farmer'}</span>
+            <span class="seller-origin">${product.origin?.state || 'Nearby'}</span>
+        </div>
+        
+        <h3 class="product-title">${product.name}</h3>
+        
+        <div class="product-meta-row">
+            <span class="harvest-info">🚜 Harvested: <strong>${harvestDate}</strong></span>
+            <span class="rating">⭐ ${product.rating?.average || 5.0}</span>
+        </div>
+
+        <div class="pricing-block">
+            <div class="price-main">
+                <span class="currency">₹</span>
+                <span class="amount">${product.price}</span>
+                <span class="unit">/${product.unit || 'kg'}</span>
+            </div>
+            ${product.discount > 0 ? `
+                <div class="price-discount">
+                    <span class="old-price">₹${product.originalPrice || Math.round(product.price * 1.25)}</span>
+                    <span class="percent">-${product.discount}%</span>
+                </div>
+            ` : ''}
+        </div>
+
+        <button class="btn btn-primary add-to-cart-btn" onclick="addToCart('${product.name.replace(/'/g, "\\'")}', ${product.price})">
+            <i class="fa-solid fa-cart-shopping"></i> Add to Cart
+        </button>
       </div>
-      <h3 style="margin-bottom: 8px;">${product.name}</h3>
-      <p class="product-price" style="font-weight: 700; color: #2e7d32; font-size: 1.1rem; margin-bottom: 4px;">₹${product.price} <span class="original-price" style="text-decoration: line-through; color: #999; font-size: 0.9rem; margin-left: 5px;">₹${product.originalPrice || product.price}</span></p>
-      <p class="discount" style="color: #c62828; font-weight: 700; font-size: 0.8rem; margin-bottom: 8px;">${product.discount || 0}% OFF</p>
-      <button class="btn btn-primary" style="width: 100%;" onclick="addToCart('${product.name.replace(/'/g, "\\'")}', ${product.price})">Add to Cart</button>
     `;
     productsList.appendChild(productCard);
   });
@@ -2663,49 +2857,96 @@ async function generateInvoice(order) {
     }
 }
 
-// Community posts in-memory store
-const communityPosts = [];
+// ==================== COMMUNITY & FEED ====================
+
+let currentPostType = 'Post'; // Default type
+let communityPosts = [];
+
+function setPostType(type) {
+    currentPostType = type;
+    document.querySelectorAll('.type-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.innerText.includes(type)) btn.classList.add('active');
+    });
+    
+    // Update placeholder based on type
+    const textarea = document.getElementById('postContent');
+    if (type === 'Question') textarea.placeholder = "Ask a question to the community experts...";
+    else if (type === 'Alert') textarea.placeholder = "Report a pest outbreak, water issue, or weather alert...";
+    else if (type === 'Article') textarea.placeholder = "Write a detailed advisory or success story...";
+    else textarea.placeholder = "Share a harvest update or ask for advice...";
+}
+
+function handlePostMedia(event) {
+    const preview = document.getElementById('mediaPreview');
+    if (!preview) return;
+    preview.innerHTML = '';
+    const files = event.target.files;
+    Array.from(files).forEach(file => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const div = document.createElement('div');
+            div.className = 'preview-item glass-effect';
+            div.innerHTML = `<img src="${e.target.result}" style="width:100%; height:100px; object-fit:cover; border-radius:8px;">`;
+            preview.appendChild(div);
+        };
+        reader.readAsDataURL(file);
+    });
+}
 
 async function submitCommunityPost() {
   const content = document.getElementById('postContent').value.trim();
   const mediaInput = document.getElementById('postMedia');
-  const file = mediaInput?.files?.[0];
+  const files = mediaInput?.files;
 
-  if (!content && !file) {
+  if (!content && (!files || files.length === 0)) {
     showNotification('❌ Please add text or media before posting', 'error');
     return;
   }
 
   try {
-      showNotification('🛰️ Publishing post...', 'info');
+      showNotification('🚀 Publishing to community...', 'info');
       
-      let mediaData = null;
-      if (file) {
-          const storageRef = firebase.storage().ref();
-          const fileRef = storageRef.child(`community/${Date.now()}_${file.name}`);
-          await fileRef.put(file);
-          const url = await fileRef.getDownloadURL();
-          mediaData = {
-              type: file.type.startsWith('image/') ? 'image' : 'video',
-              src: url
-          };
+      const uploadedMedia = [];
+      if (files && files.length > 0) {
+          for (let i = 0; i < Math.min(files.length, 5); i++) {
+              const file = files[i];
+              const storageRef = firebase.storage().ref();
+              const fileRef = storageRef.child(`community/${Date.now()}_${file.name}`);
+              await fileRef.put(file);
+              const url = await fileRef.getDownloadURL();
+              uploadedMedia.push({
+                  type: file.type.startsWith('image/') ? 'image' : 'video',
+                  url: url,
+                  mimeType: file.type
+              });
+          }
       }
 
+      // Role determination for post badge
+      const role = localStorage.getItem('userRole') || 'Farmer';
+      
       const post = {
-          author: currentUser || 'Anonymous Farmer',
-          authorId: auth.currentUser?.uid || 'guest',
           content: content,
-          media: mediaData,
-          likes: 0,
-          likedBy: [], // Track which UIDs liked this post
-          comments: [],
-          approved: false, // New posts must be approved by admin
-          time: firebase.firestore.FieldValue.serverTimestamp()
+          type: currentPostType,
+          author: {
+              id: auth.currentUser?.uid || 'guest_' + Date.now(),
+              name: currentUser || 'Anonymous Farmer',
+              role: role,
+              verified: true,
+              avatar: '👨‍🌾'
+          },
+          media: uploadedMedia,
+          status: 'Active',
+          reactionCounts: { like: 0, helpful: 0, insightful: 0, celebrate: 0 },
+          totalReactions: 0,
+          commentsCount: 0,
+          comments: []
       };
 
       if (window.addDocument) {
           await window.addDocument('posts', post);
-          showNotification('✅ Post submitted! It will be live after admin approval.');
+          showNotification('✅ Post live! Thank you for sharing with the community.', 'success');
           clearPostDraft();
           fetchCommunityPostsFromFirestore();
       }
@@ -2804,33 +3045,74 @@ function renderCommunityPosts() {
   const feed = document.getElementById('communityFeed');
   if (!feed) return;
   const sort = document.getElementById('communitySort')?.value || 'new';
-  let posts = [...communityPosts];
-  if (sort === 'popular') posts.sort((a, b) => b.likes - a.likes);
-  else posts.sort((a, b) => new Date(b.time) - new Date(a.time));
+  
+  let currentPosts = [...communityPosts];
+  if (sort === 'popular') currentPosts.sort((a, b) => (b.totalReactions || 0) - (a.totalReactions || 0));
+  else currentPosts.sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 
-  feed.innerHTML = posts.map(p => {
-    const mediaHtml = p.media ? (p.media.type === 'image' ? `<div class="post-media"><img src="${p.media.src}" alt="post image"></div>` : `<div class="post-media"><video controls src="${p.media.src}"></video></div>`) : '';
-    const commentsHtml = p.comments.map(c => `<div class="comment"><strong>${c.author}</strong> ${c.text || c.text === 0 ? c.text : c.text}<span class="comment-time"> · ${formatTimeAgo(c.time)}</span></div>`).join('');
+  if (currentPosts.length === 0) {
+      feed.innerHTML = `
+        <div class="glass-effect" style="padding: 40px; text-align: center; border-radius: 20px;">
+            <div style="font-size: 40px; margin-bottom: 20px;">🌾</div>
+            <h3>No posts yet</h3>
+            <p>Be the first to share something with the community!</p>
+        </div>
+      `;
+      return;
+  }
+
+  feed.innerHTML = currentPosts.map((p, index) => {
+    // Media Rendering
+    let mediaHtml = '';
+    if (p.media && p.media.length > 0) {
+        mediaHtml = `<div class="post-media-grid" style="display: grid; gap: 4px; grid-template-columns: repeat(${Math.min(p.media.length, 2)}, 1fr); margin-bottom: 15px;">`;
+        p.media.forEach(m => {
+            if (m.type === 'image') mediaHtml += `<img src="${m.url}" style="width:100%; height:250px; object-fit:cover; border-radius:12px;" class="pulse-hover">`;
+            else mediaHtml += `<video controls src="${m.url}" style="width:100%; height:250px; object-fit:cover; border-radius:12px;"></video>`;
+        });
+        mediaHtml += `</div>`;
+    }
+
+    // Type Badge
+    const typeClass = `badge-${(p.type || 'Post').toLowerCase()}`;
+    const dateStr = formatTimeAgo(p.createdAt || p.time);
+
     return `
-      <div class="post-card card" id="${p.id}">
-        <div class="post-top">
-          <div class="post-author" onclick="openFarmerModal(null)"><div class="avatar">👨‍🌾</div><div><strong>${p.author}</strong><div class="small-text">${formatTimeAgo(p.time)}</div></div></div>
-          <button class="btn btn-sm" onclick="sharePost('${p.id}')">Share</button>
-        </div>
-        <div class="post-body">
-          <p>${escapeHtml(p.content)}</p>
-          ${mediaHtml}
-        </div>
-        <div class="post-actions">
-          <button class="btn" onclick="toggleLike('${p.id}')">${p.liked ? '💚' : '🤍'} Like (${p.likes})</button>
-          <button class="btn" onclick="document.getElementById('commentInput_${p.id}').focus()">💬 Comment (${p.comments.length})</button>
-        </div>
-        <div class="comments">
-          ${commentsHtml}
-          <div class="add-comment">
-            <input id="commentInput_${p.id}" placeholder="Write a comment...">
-            <button class="btn btn-primary" onclick="addComment('${p.id}')">Post</button>
+      <div class="post-card glass-effect animate-in" style="animation-delay: ${index * 100}ms;">
+        <div class="post-header">
+          <div class="author-info">
+            <div class="author-avatar">${p.author?.avatar || '👨‍🌾'}</div>
+            <div class="author-meta">
+              <h4>${p.author?.name || 'Anonymous'} ${p.author?.verified ? '<i class="fa-solid fa-circle-check" style="color:var(--primary); font-size:12px;"></i>' : ''}</h4>
+              <span>${p.author?.role || 'Farmer'} • ${dateStr}</span>
+            </div>
           </div>
+          <span class="post-type-badge ${typeClass}">${p.type || 'Post'}</span>
+        </div>
+        
+        <div class="post-content">
+          <p style="white-space: pre-wrap;">${escapeHtml(p.content || '')}</p>
+        </div>
+        
+        ${mediaHtml}
+        
+        <div class="post-actions">
+          <button class="action-btn" onclick="toggleLike('${p.id}')">
+            <i class="fa-regular fa-thumbs-up"></i> ${p.totalReactions || 0}
+          </button>
+          <button class="action-btn" onclick="document.getElementById('commentInput_${p.id}').focus()">
+            <i class="fa-regular fa-comment"></i> ${p.commentsCount || 0}
+          </button>
+          <button class="action-btn" onclick="sharePost('${p.id}')">
+            <i class="fa-solid fa-share-nodes"></i> Share
+          </button>
+        </div>
+
+        <div class="post-comments-section" style="padding: 15px; border-top: 1px solid var(--glass-border);">
+            <div class="add-comment-wrapper" style="display: flex; gap: 10px;">
+                <input id="commentInput_${p.id}" placeholder="Write a comment..." style="flex:1; background:var(--glass-bg); border:1px solid var(--glass-border); padding:8px 15px; border-radius:20px;">
+                <button class="btn btn-primary btn-small" onclick="addComment('${p.id}')">Post</button>
+            </div>
         </div>
       </div>
     `;
@@ -3269,6 +3551,17 @@ document.querySelectorAll('a[href^="#"]').forEach(anchor => {
   });
 });
 
+// --- AUTHENTICATION HELPERS ---
+function toggleSignupRole(role) {
+    const farmerFields = document.getElementById('farmerExtraFields');
+    if (role === 'farmer') {
+        farmerFields.classList.remove('hidden');
+        farmerFields.style.display = 'block';
+    } else {
+        farmerFields.classList.add('hidden');
+        farmerFields.style.display = 'none';
+    }
+}
 // ==================== MEMBERSHIP & SUBSCRIPTION LOGIC ====================
 
 function updateUserMembershipUI(userData) {
@@ -3696,3 +3989,176 @@ async function submitEnquiry(event) {
   }
 }
 
+  }
+}
+
+// ==================== AUTH UI HANDLERS ====================
+function showLoginTab() {
+    document.getElementById('loginTab').classList.remove('hidden');
+    document.getElementById('signupTab').classList.add('hidden');
+    document.getElementById('btnShowLogin').classList.add('active');
+    document.getElementById('btnShowSignup').classList.remove('active');
+}
+
+function showSignupTab() {
+    document.getElementById('loginTab').classList.add('hidden');
+    document.getElementById('signupTab').classList.remove('hidden');
+    document.getElementById('btnShowLogin').classList.remove('active');
+    document.getElementById('btnShowSignup').classList.add('active');
+}
+
+function selectSignupRole(role) {
+    const farmerFields = document.getElementById('farmerExtraFields');
+    if (role === 'farmer') {
+        farmerFields.classList.remove('hidden');
+        farmerFields.style.display = 'block';
+    } else {
+        farmerFields.classList.add('hidden');
+        farmerFields.style.display = 'none';
+    }
+}
+
+// ==================== CORE AUTH LOGIC = [FIXED] ====================
+async function handleLoginFormSubmit(event) {
+    event.preventDefault();
+    const email = document.getElementById('loginEmail').value;
+    const pass = document.getElementById('loginPassword').value;
+    const btn = event.target.querySelector('button[type="submit"]');
+
+    try {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ Logging in...';
+        
+        const userCredential = await firebase.auth().signInWithEmailAndPassword(email, pass);
+        console.log('Login success:', userCredential.user.uid);
+        
+        showNotification('👋 Welcome back, ' + (userCredential.user.displayName || 'User') + '!');
+        toggleLoginModal();
+        
+        // Let the auth listener (in app.js) handle UI refreshes
+    } catch (err) {
+        console.error('Login error:', err);
+        showNotification('❌ ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = 'Login to your Account';
+    }
+}
+
+async function handleSignupFormSubmit(event) {
+    event.preventDefault();
+    const name = document.getElementById('signupName').value;
+    const email = document.getElementById('signupEmail').value;
+    const pass = document.getElementById('signupPassword').value;
+    const role = document.querySelector('input[name="role"]:checked')?.value || 'buyer';
+    const location = document.getElementById('signupLocation')?.value || '';
+    const crops = document.getElementById('signupCrops')?.value || '';
+    
+    const btn = event.target.querySelector('button[type="submit"]');
+
+    try {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ Creating Account...';
+        
+        const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, pass);
+        const user = userCredential.user;
+        
+        await user.updateProfile({ displayName: name });
+        
+        // Save extra data to Firestore
+        const db = firebase.firestore();
+        await db.collection('users').doc(user.uid).set({
+            name,
+            email,
+            userType: role,
+            location: location,
+            crops: crops,
+            verified: role === 'buyer', // Buyers verified by default, farmers need admin approval
+            membershipStatus: role === 'farmer' ? 'Pending' : 'Free',
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            totalSales: 0
+        });
+
+        showNotification('🎉 Account created! Welcome to FarmerHub.');
+        toggleLoginModal();
+    } catch (err) {
+        console.error('Signup error:', err);
+        showNotification('❌ ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = 'Create Free Account';
+    }
+}
+
+// ==================== FORGOT PASSWORD FLOW ====================
+function showForgotPassword() {
+    document.getElementById('authMainContent').classList.add('hidden');
+    document.getElementById('forgotPasswordContent').classList.remove('hidden');
+}
+
+function hideForgotPassword() {
+    document.getElementById('authMainContent').classList.remove('hidden');
+    document.getElementById('forgotPasswordContent').classList.add('hidden');
+    // Reset steps
+    document.getElementById('forgotStep1').classList.remove('hidden');
+    document.getElementById('forgotStep2').classList.add('hidden');
+}
+
+async function handleForgotPasswordEmail(event) {
+    event.preventDefault();
+    const email = document.getElementById('forgotEmail').value;
+    const btn = event.target.querySelector('button');
+
+    try {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ Sending reset link...';
+        
+        await firebase.auth().sendPasswordResetEmail(email);
+        
+        // Move to step 2
+        document.getElementById('forgotStep1').classList.add('hidden');
+        document.getElementById('forgotStep2').classList.remove('hidden');
+        showNotification('📧 Reset link sent to ' + email);
+    } catch (err) {
+        showNotification('❌ ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = 'Send Reset Link';
+    }
+}
+
+// ==================== PREVIEW ENHANCEMENT ====================
+function previewEnhancedImages(input) {
+    const grid = document.getElementById('imagePreviewGrid');
+    if (!grid) return;
+    
+    // Clear previous if not appending (usually we replace since input files list is replaced)
+    grid.innerHTML = '';
+    
+    if (input.files && input.files.length > 0) {
+        Array.from(input.files).forEach((file, index) => {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const item = document.createElement('div');
+                item.className = 'preview-item';
+                item.style.animationDelay = (index * 0.1) + 's';
+                item.innerHTML = `
+                    <img src="${e.target.result}" alt="Preview">
+                    <button type="button" class="remove-preview" onclick="removePreviewItem(this, ${index})">✕</button>
+                `;
+                grid.appendChild(item);
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+}
+
+function removePreviewItem(btn, index) {
+    const item = btn.closest('.preview-item');
+    if (item) {
+        item.style.transform = 'scale(0)';
+        setTimeout(() => item.remove(), 200);
+    }
+    // Note: Mutating FileList is hard, usually we just let the user know they can re-upload
+    // or we store files in an array (recommended for production)
+}

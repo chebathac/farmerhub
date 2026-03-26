@@ -9,7 +9,7 @@
       "reviews": 2500,
       "discount": 25,
       "delivery": "Free",
-      "image": "🌱"
+      "image": "https://images.unsplash.com/photo-1594751439417-df7a627f1761?auto=format&fit=crop&q=80&w=150&h=150"
     },
     {
       "id": 2,
@@ -20,7 +20,7 @@
       "reviews": 1800,
       "discount": 30,
       "delivery": "2-Day",
-      "image": "🧪"
+      "image": "https://images.unsplash.com/photo-1628352081506-83c43123ed6d?auto=format&fit=crop&q=80&w=150&h=150"
     },
     {
       "id": 3,
@@ -31,7 +31,7 @@
       "reviews": 3200,
       "discount": 30,
       "delivery": "Free",
-      "image": "🐝"
+      "image": "https://images.unsplash.com/photo-1594911771142-329486877943?auto=format&fit=crop&q=80&w=150&h=150"
     },
     {
       "id": 4,
@@ -42,7 +42,7 @@
       "reviews": 980,
       "discount": 28,
       "delivery": "3-Day",
-      "image": "💧"
+      "image": "https://images.unsplash.com/photo-1582294101138-085e729a6331?auto=format&fit=crop&q=80&w=300&h=300"
     },
     {
       "id": 5,
@@ -53,7 +53,7 @@
       "reviews": 450,
       "discount": 28,
       "delivery": "Free",
-      "image": "⚗️"
+      "image": "https://images.unsplash.com/photo-1581093458791-9f3c3900df4b?auto=format&fit=crop&q=80&w=300&h=300"
     },
     {
       "id": 6,
@@ -64,14 +64,14 @@
       "reviews": 320,
       "discount": 33,
       "delivery": "Free",
-      "image": "🧵"
+      "image": "https://images.unsplash.com/photo-1590240091300-8b1e847c505b?auto=format&fit=crop&q=80&w=300&h=300"
     }
   ],
   "farmers": [
     {
       "id": 1,
       "name": "Ramesh Kumar",
-      "image": "👨‍🌾",
+      "image": "https://images.unsplash.com/photo-1540910419892-f0da38734919?auto=format&fit=crop&q=80&w=200&h=200",
       "imageUrl": "https://via.placeholder.com/64?text=RK",
       "identity": {
         "village": "Poondi",
@@ -96,7 +96,7 @@
         {
           "id": "p1",
           "name": "Tomato - Fresh Harvest",
-          "image": "🍅",
+          "image": "https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&q=80&w=300&h=300",
           "category": "Vegetable",
           "price": 18,
           "unit": "kg",
@@ -107,7 +107,7 @@
         {
           "id": "p2",
           "name": "Basmati Rice (Local)",
-          "image": "🌾",
+          "image": "https://images.unsplash.com/photo-1586201327102-337b8dd20a7d?auto=format&fit=crop&q=80&w=300&h=300",
           "category": "Grain",
           "price": 48,
           "unit": "kg",
@@ -155,7 +155,7 @@
     {
       "id": 2,
       "name": "Asha Devi",
-      "image": "👩‍🌾",
+      "image": "https://images.unsplash.com/photo-1595273670150-db0c3c392b46?auto=format&fit=crop&q=80&w=200&h=200",
       "identity": {
         "village": "Kanchipuram Rural",
         "district": "Kanchipuram",
@@ -178,7 +178,7 @@
         {
           "id": "p3",
           "name": "Pearl Millet (Bajra)",
-          "image": "🌾",
+          "image": "https://images.unsplash.com/photo-1586201327102-337b8dd20a7d?auto=format&fit=crop&q=80&w=300&h=300",
           "category": "Grain",
           "price": 32,
           "unit": "kg",
@@ -242,7 +242,7 @@
         {
           "id": "p4",
           "name": "Raw Cotton Bales",
-          "image": "🧺",
+          "image": "https://images.unsplash.com/photo-1605335198426-3ccba3972bb0?auto=format&fit=crop&q=80&w=300&h=300",
           "category": "Fiber",
           "price": 260,
           "unit": "kg",
@@ -435,7 +435,7 @@
         {
           "id": "p7",
           "name": "Bananas",
-          "image": "🍌",
+          "image": "https://images.unsplash.com/photo-1603833665858-e61d17a86224?auto=format&fit=crop&q=80&w=300&h=300",
           "category": "Fruit",
           "price": 30,
           "unit": "dozen",
@@ -499,7 +499,7 @@
         {
           "id": "p8",
           "name": "Paddy Rice",
-          "image": "🌾",
+          "image": "https://images.unsplash.com/photo-1586201327102-337b8dd20a7d?auto=format&fit=crop&q=80&w=300&h=300",
           "category": "Grain",
           "price": 40,
           "unit": "kg",
@@ -627,7 +627,7 @@
         {
           "id": "p10",
           "name": "Banana Bunch",
-          "image": "🍌",
+          "image": "https://images.unsplash.com/photo-1603833665858-e61d17a86224?auto=format&fit=crop&q=80&w=300&h=300",
           "category": "Fruit",
           "price": 25,
           "unit": "kg",

@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="membership-card.css">
     <link rel="stylesheet" href="animations.css">
+    <link rel="stylesheet" href="community.css">
 
     <!-- Firebase SDKs (replace version with latest as needed) -->
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
@@ -109,69 +110,49 @@
                 </div>
             </div>
 
-            <!-- SCROLLING IMAGE GALLERY -->
-            <section class="scrolling-images animate-in">
-                <h3>Featured from Farmers</h3>
-                <div class="scrolling-gallery" aria-label="Featured images">
-                    <div class="scrolling-track">
-                        <div class="slide"><img
-                                src="https://images.unsplash.com/photo-1574943320219-553eb213f72d?w=300&h=180&fit=crop"
-                                alt="Crop 1 - Rice Field"></div>
-                        <div class="slide"><img
-                                src="https://png.pngtree.com/png-vector/20241215/ourmid/pngtree-agriculture-farming-industry-plain-png-image_14772923.png"
-                                alt="Crop 2 - Wheat Field"></div>
-                        <div class="slide"><img
-                                src="https://tse1.mm.bing.net/th/id/OIP.Z2Umb9kdqv0BFJLeNvPbawHaEJ?rs=1&pid=ImgDetMain&o=7&rm=3"
-                                alt="Crop 3 - Tomato Harvest"></div>
-                        <div class="slide"><img src="https://wallpaperaccess.com/full/1164298.jpg" alt="Crop 4"></div>
-                        <div class="slide"><img
-                                src="https://ssir.org/images/blog/The_Business_and_Climate_Justice_Series-1000x750-v5.jpg"
-                                alt="Crop 5"></div>
-                        <!-- duplicate slides for seamless loop -->
-                        <div class="slide"><img
-                                src="https://images.unsplash.com/photo-1574943320219-553eb213f72d?w=300&h=180&fit=crop"
-                                alt="Crop 1 - Rice Field"></div>
-                        <div class="slide"><img
-                                src="https://images.unsplash.com/photo-1625246333195-78d9c38ad576?w=300&h=180&fit=crop"
-                                alt="Crop 2 - Wheat Field"></div>
-                        <div class="slide"><img
-                                src="https://images.unsplash.com/photo-1599599810694-b5ac4dd0b1a9?w=300&h=180&fit=crop"
-                                alt="Crop 3 - Tomato Harvest"></div>
-                        <div class="slide"><img
-                                src="https://images.unsplash.com/photo-1464226184884-fa280b87c399?w=300&h=180&fit=crop"
-                                alt="Crop 4 - Sunflower Farm"></div>
-                        <div class="slide"><img
-                                src="https://images.unsplash.com/photo-1586771107445-d3ca888129ff?w=300&h=180&fit=crop"
-                                alt="Crop 5 - Green Fields"></div>
+            <!-- HERO VIDEO SECTION -->
+            <div class="hero-video-container">
+                <video autoplay muted loop playsinline class="hero-video">
+                    <source src="https://assets.mixkit.co/videos/preview/mixkit-working-in-the-field-at-sunset-1200-large.mp4" type="video/mp4">
+                    Your browser does not support the video tag.
+                </video>
+                <div class="hero-overlay">
+                    <div class="hero-content animate-in">
+                        <h1 class="hero-title">Empowering the Future of Farming</h1>
+                        <p class="hero-subtitle">Connect directly with buyers, identify crop diseases with AI, and access premium insurance faster than ever before.</p>
+                        <div class="hero-btns">
+                            <button class="btn btn-primary btn-large" onclick="showSection('buy')">🛍️ Start Trading</button>
+                            <button class="btn btn-glass btn-large" onclick="showSection('community')">👥 Join Community</button>
+                        </div>
                     </div>
                 </div>
-            </section>
+            </div>
 
             <section class="categories-section">
                 <h2 id="homeCategoriesTitle">Quick Categories</h2>
                 <div class="categories-grid">
                     <div class="cat-card" onclick="showSection('buy')">
-                        <div class="cat-emoji">🌱</div>
+                        <img src="https://images.unsplash.com/photo-1594751439417-df7a627f1761?auto=format&fit=crop&q=80&w=150&h=150" alt="Seeds" class="cat-img">
                         <div class="cat-name">Seeds</div>
                     </div>
                     <div class="cat-card" onclick="showSection('buy')">
-                        <div class="cat-emoji">🧪</div>
+                        <img src="https://images.unsplash.com/photo-1628352081506-83c43123ed6d?auto=format&fit=crop&q=80&w=150&h=150" alt="Fertilizers" class="cat-img">
                         <div class="cat-name">Fertilizers</div>
                     </div>
                     <div class="cat-card" onclick="showSection('equipment')">
-                        <div class="cat-emoji">🚜</div>
+                        <img src="https://images.unsplash.com/photo-1594411681023-e224e782ea2e?auto=format&fit=crop&q=80&w=150&h=150" alt="Equipment" class="cat-img">
                         <div class="cat-name">Equipment</div>
                     </div>
                     <div class="cat-card" onclick="showSection('buy')">
-                        <div class="cat-emoji">🐄</div>
+                        <img src="https://images.unsplash.com/photo-1527192491265-7e15c65a1f8a?auto=format&fit=crop&q=80&w=150&h=150" alt="Cattle Feed" class="cat-img">
                         <div class="cat-name">Cattle Feed</div>
                     </div>
                     <div class="cat-card" onclick="showSection('sell')">
-                        <div class="cat-emoji">🥦</div>
+                        <img src="https://images.unsplash.com/photo-1622383563227-04401ab4e5ea?auto=format&fit=crop&q=80&w=150&h=150" alt="Sell Crops" class="cat-img">
                         <div class="cat-name">Sell Crops</div>
                     </div>
                     <div class="cat-card" onclick="showSection('prices')">
-                        <div class="cat-emoji">📊</div>
+                        <img src="https://images.unsplash.com/photo-1601004890684-d8cbf643f5f2?auto=format&fit=crop&q=80&w=150&h=150" alt="Market Prices" class="cat-img">
                         <div class="cat-name">Market Prices</div>
                     </div>
                 </div>
@@ -225,79 +206,127 @@
             </div>
         </section>
 
-        <!-- SELL PAGE -->
+        <!-- SELL PAGE (ENHANCED & DYNAMIC) -->
         <section id="sell" class="page hidden">
-            <h1>Sell Your Agricultural Products</h1>
+            <div class="sell-header">
+                <h1>Sell Your Crops</h1>
+                <p>Reach thousands of buyers directly. No middleman, no extra fees.</p>
+            </div>
+            
             <div class="sell-form-container">
-                <form class="sell-form" onsubmit="submitSellForm(event)">
-                    <div class="form-row">
+                <form class="sell-form glass-effect" id="enhancedSellForm" onsubmit="submitEnhancedSellForm(event)">
+                    <div class="form-stepper">
+                        <div class="step active" id="step1">1. Details</div>
+                        <div class="step" id="step2">2. Pricing</div>
+                        <div class="step" id="step3">3. Media</div>
+                    </div>
+
+                    <div id="sellStep1">
                         <div class="form-group">
-                            <label>Product Name</label>
-                            <input type="text" placeholder="e.g., Basmati Rice, Tomatoes" required>
+                            <label>🌾 Crop/Product Name</label>
+                            <input type="text" id="productName" placeholder="e.g. Organic Basmati Rice" required>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>📁 Category</label>
+                                <select id="productCategory" required>
+                                    <option value="grains">Grains & Pulses</option>
+                                    <option value="vegetables">Vegetables</option>
+                                    <option value="fruits">Fruits</option>
+                                    <option value="spices">Spices</option>
+                                    <option value="organic">Organic Special</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>📆 Harvest Date</label>
+                                <input type="date" id="harvestDate" required>
+                            </div>
                         </div>
                         <div class="form-group">
-                            <label>Unit Price (₹)</label>
-                            <input type="number" placeholder="e.g., 2500" required>
+                            <label>📝 Quality/Description</label>
+                            <textarea id="productDescription" placeholder="Grade A quality, pesticide-free..." rows="3" required></textarea>
+                        </div>
+                        <button type="button" class="btn btn-primary" onclick="goToSellStep(2)">Next: Pricing ➔</button>
+                    </div>
+
+                    <div id="sellStep2" class="hidden">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>💰 Unit Price (₹)</label>
+                                <input type="number" id="productPrice" placeholder="e.g. 2400" required>
+                            </div>
+                            <div class="form-group">
+                                <label>⚖️ Unit</label>
+                                <select id="productUnit" required>
+                                    <option>Kg</option>
+                                    <option>Quintal</option>
+                                    <option>Ton</option>
+                                    <option>Box</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>📦 Stock Available</label>
+                                <input type="number" id="productQuantity" placeholder="e.g. 50" required>
+                            </div>
+                            <div class="form-group">
+                                <label>🏆 Quality Grade</label>
+                                <select id="productGrade">
+                                    <option value="A">Grade A (Premium)</option>
+                                    <option value="B">Grade B (Good)</option>
+                                    <option value="C">Grade C (Standard)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-top: 15px;">
+                            <label>📍 Product Origin (Location)</label>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                                <input type="text" id="originState" placeholder="State (e.g. Punjab)" required>
+                                <input type="text" id="originDistrict" placeholder="District" required>
+                            </div>
+                            <button type="button" class="btn btn-link btn-small" onclick="detectUserLocation('origin')">
+                               📍 Detect Location & Address
+                            </button>
+                        </div>
+                        <div style="display:flex; gap:10px; margin-top: 20px;">
+                            <button type="button" class="btn btn-secondary" onclick="goToSellStep(1)">Back</button>
+                            <button type="button" class="btn btn-primary" onclick="goToSellStep(3)">Next: Media ➔</button>
                         </div>
                     </div>
 
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label>Quantity Available</label>
-                            <input type="number" placeholder="e.g., 100" required>
+                    <div id="sellStep3" class="hidden">
+                        <div class="form-group upload-area">
+                            <label>🖼️ Upload Product Images (Min 1, Max 5)</label>
+                            <div class="upload-dropzone" onclick="document.getElementById('enhancedProductImages').click()">
+                                <div class="upload-icon">📸</div>
+                                <p>Click to upload or drag & drop</p>
+                                <small>Accepted formats: JPG, PNG (Max 5MB)</small>
+                            </div>
+                            <input type="file" id="enhancedProductImages" multiple accept="image/*" class="hidden" onchange="previewEnhancedImages(event)">
+                            <div id="enhancedPreviewContainer" class="preview-grid"></div>
                         </div>
-                        <div class="form-group">
-                            <label>⚖️ Unit</label>
-                            <select required>
-                                <option>Kg</option>
-                                <option>Quintal</option>
-                                <option>Ton</option>
-                                <option>Pieces</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Product Description</label>
-                        <textarea placeholder="Describe your product quality, farming method, etc..." rows="4"
-                            required></textarea>
-                    </div>
-
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label>Delivery Available</label>
-                            <select>
-                                <option>Self Pickup</option>
-                                <option>Free Delivery</option>
-                                <option>Paid Delivery</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>📍 Location</label>
-                            <input type="text" placeholder="Your village/city" required>
+                        <div style="display:flex; gap:10px;">
+                            <button type="button" class="btn btn-secondary" onclick="goToSellStep(2)">Back</button>
+                            <button type="submit" class="btn btn-primary">🚀 List Product for Sale</button>
                         </div>
                     </div>
-
-                    <div class="form-group">
-                        <label>🖼️ Product Images (Up to 5)</label>
-                        <input type="file" id="productImages" multiple accept="image/*" class="file-input">
-                        <div id="imagePreviewContainer" style="display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap;"></div>
-                        <small style="color: #666;">Tip: Choose high-quality photos of your crops for better sales.</small>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary">📤 List Product</button>
                 </form>
 
-                <div class="sell-benefits">
-                    <h3>✨ Why Sell on FarmerHub?</h3>
-                    <ul>
-                        <li>✅ Direct access to buyers - No middlemen</li>
-                        <li>💰 Get 95% of market price - Fair pricing</li>
-                        <li>📱 Easy listing process - 5 minutes setup</li>
-                        <li>🚚 Free logistics support - We arrange delivery</li>
-                        <li>💳 Quick payments - Within 24 hours</li>
-                        <li>📊 Analytics dashboard - Track sales</li>
-                    </ul>
+                <div class="sell-stats glass-effect">
+                    <h3>💡 Pro Tips for More Sales</h3>
+                    <div class="stat-item">
+                        <div class="stat-icon">📈</div>
+                        <div class="stat-text"><strong>High-Quality Photos</strong>: Ads with clear harvest photos get 4x more clicks.</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-icon">🏷️</div>
+                        <div class="stat-text"><strong>Competitive Price</strong>: Keep prices within 5% of Mandi rates.</div>
+                    </div>
+                    <div class="stat-item">
+                        <div class="stat-icon">✨</div>
+                        <div class="stat-text"><strong>Detailed Specs</strong>: Mention moisture content & variety name.</div>
+                    </div>
                 </div>
             </div>
         </section>
@@ -347,19 +376,19 @@
             <h1>Agricultural Equipment</h1>
             <div class="equipment-grid">
                 <div class="equipment-card">
-                    <div class="equip-emoji">⚒️</div>
+                    <img src="https://images.unsplash.com/photo-1523301343968-6a6ebf63c672?auto=format&fit=crop&q=80&w=600&h=400" alt="Hand Tools" class="equip-img">
                     <h3>Hand Tools</h3>
                     <p>Spades, hoes, forks, and other basic tools</p>
                     <button class="btn btn-primary" onclick="showSection('buy')">View Products</button>
                 </div>
                 <div class="equipment-card">
-                    <div class="equip-emoji">💨</div>
+                    <img src="https://images.unsplash.com/photo-1594411681023-e224e782ea2e?auto=format&fit=crop&q=80&w=600&h=400" alt="Power Tools" class="equip-img">
                     <h3>Power Tools</h3>
                     <p>Tillers, sprayers, and mechanized equipment</p>
                     <button class="btn btn-primary" onclick="showSection('buy')">View Products</button>
                 </div>
                 <div class="equipment-card">
-                    <div class="equip-emoji">💧</div>
+                    <img src="https://images.unsplash.com/photo-1563510506121-65822166773f?auto=format&fit=crop&q=80&w=600&h=400" alt="Irrigation" class="equip-img">
                     <h3>Irrigation</h3>
                     <p>Drip systems, pumps, and water management</p>
                     <button class="btn btn-primary" onclick="showSection('buy')">View Products</button>
@@ -388,7 +417,7 @@
 
             <div class="disease-grid" id="diseaseGrid">
                 <div class="disease-card">
-                    <div class="disease-emoji">🍂</div>
+                    <img src="https://images.unsplash.com/photo-1599320875157-e6ca91f24794?auto=format&fit=crop&q=80&w=400&h=250" alt="Leaf Spot" class="disease-img">
                     <h4>Leaf Spot Disease</h4>
                     <p><strong>Crops:</strong> Rice, Wheat</p>
                     <p><strong>Treatment:</strong> Spray Carbendazim (0.5%) every 10 days</p>
@@ -396,7 +425,7 @@
                 </div>
 
                 <div class="disease-card">
-                    <div class="disease-emoji">🪲</div>
+                    <img src="https://images.unsplash.com/photo-1594911771142-329486877943?auto=format&fit=crop&q=80&w=400&h=250" alt="Leaf Folder" class="disease-img">
                     <h4>Leaf Folder</h4>
                     <p><strong>Crops:</strong> Rice, Sugarcane</p>
                     <p><strong>Treatment:</strong> Use NPV or Bt spray</p>
@@ -404,7 +433,7 @@
                 </div>
 
                 <div class="disease-card">
-                    <div class="disease-emoji">🌾</div>
+                    <img src="https://images.unsplash.com/photo-1560493676-04071c5f467b?auto=format&fit=crop&q=80&w=400&h=250" alt="Blast Disease" class="disease-img">
                     <h4>Blast Disease</h4>
                     <p><strong>Crops:</strong> Rice</p>
                     <p><strong>Treatment:</strong> Spray Tricyclazole (75%) 0.06%</p>
@@ -412,7 +441,7 @@
                 </div>
 
                 <div class="disease-card">
-                    <div class="disease-emoji">🌳</div>
+                    <img src="https://images.unsplash.com/photo-1581091215367-9b6c00b3035a?auto=format&fit=crop&q=80&w=400&h=250" alt="Powdery Mildew" class="disease-img">
                     <h4>Powdery Mildew</h4>
                     <p><strong>Crops:</strong> Vegetables, Grapes</p>
                     <p><strong>Treatment:</strong> Sulphur dust or spray</p>
@@ -556,6 +585,9 @@
                             <input type="text" placeholder="Enter district" id="insDistrict" required>
                         </div>
                     </div>
+                    <button type="button" class="btn btn-link btn-small" onclick="detectUserLocation('insurance')" style="margin-bottom: 15px;">
+                        📍 Auto-detect Farm Location
+                    </button>
 
                     <div class="form-row">
                         <div class="form-group">
@@ -741,58 +773,110 @@
             </div>
         </section>
 
-        <!-- COMMUNITY PAGE -->
+        <!-- COMMUNITY PAGE (MODERNIZED) -->
         <section id="community" class="page hidden">
-            <h1>Farmer Community</h1>
-            <div class="community-container">
-                <div class="community-left">
-                    <div class="new-post-form card">
-                        <div class="new-post-header">
-                            <div>
-                                <strong>Start a Post</strong>
-                                <div class="small-text">Share photos, reels or updates with the community</div>
-                            </div>
-                            <button class="btn" onclick="openFarmerModal(currentUserId || null)">My Profile</button>
+            <div class="community-header animate-in">
+                <h1>Farmer Community Feed</h1>
+                <p>Connect, share, and grow together with farmers across India.</p>
+            </div>
+            
+            <div class="community-layout">
+                <!-- LEFT SIDEBAR: Nav & Stats -->
+                <div class="community-sidebar-left animate-in-left">
+                    <div class="glass-effect user-mini-profile">
+                        <div class="profile-header">
+                            <div class="avatar-large" id="communityUserAvatar">👨‍🌾</div>
+                            <h3 id="communityUserName">Welcome, Farmer!</h3>
                         </div>
-
-                        <textarea id="postContent" placeholder="What's happening on your farm?" rows="3"></textarea>
-                        <div class="media-controls">
-                            <input type="file" id="postMedia" accept="image/*,video/*" />
-                            <div id="mediaPreview" class="media-preview"></div>
+                        <div class="profile-stats">
+                            <div class="stat"><span>Post</span><strong>12</strong></div>
+                            <div class="stat"><span>Likes</span><strong>154</strong></div>
                         </div>
-                        <div class="post-actions-row">
-                            <button class="btn btn-secondary" onclick="clearPostDraft()">Clear</button>
-                            <button class="btn btn-primary" onclick="submitCommunityPost()">Post</button>
-                        </div>
+                        <button class="btn btn-secondary btn-small" onclick="showSection('dashboard')">My Dashboard</button>
                     </div>
 
-                    <div class="filters card">
-                        <label>Sort:</label>
+                    <div class="glass-effect categories-card" style="margin-top: 20px;">
+                        <h4>🏷️ Topics</h4>
+                        <ul class="topic-list">
+                            <li class="active">All Feed</li>
+                            <li>Crop Advisory</li>
+                            <li>Pest Control</li>
+                            <li>Machinery</li>
+                            <li>Success Stories</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- MAIN FEED -->
+                <div class="community-main">
+                    <div class="new-post-box glass-effect animate-in">
+                        <div class="post-type-selector">
+                            <button class="type-btn active" onclick="setPostType('Post')">📝 Update</button>
+                            <button class="type-btn" onclick="setPostType('Question')">❓ Question</button>
+                            <button class="type-btn" onclick="setPostType('Article')">📄 Article</button>
+                            <button class="type-btn" onclick="setPostType('Alert')">⚠️ Alert</button>
+                        </div>
+                        
+                        <div class="input-wrapper">
+                            <textarea id="postContent" placeholder="Share a harvest update or ask for advice..." rows="3"></textarea>
+                        </div>
+                        
+                        <div class="post-footer">
+                            <div class="post-media-pickers">
+                                <label class="media-btn" title="Upload Image">
+                                    <input type="file" id="postMedia" accept="image/*" class="hidden" onchange="handlePostMedia(event)">
+                                    📷 Photos
+                                </label>
+                                <button class="media-btn">📍 Location</button>
+                                <button class="media-btn">🏷️ Tags</button>
+                            </div>
+                            <button class="btn btn-primary" onclick="submitCommunityPost()">🚀 Share Post</button>
+                        </div>
+                        <div id="mediaPreview" class="media-preview-grid"></div>
+                    </div>
+
+                    <div class="feed-filters animate-in" style="animation-delay: 100ms;">
+                        <span>Showing: <strong>All Recent</strong></span>
                         <select id="communitySort" onchange="renderCommunityPosts()">
-                            <option value="new">Newest</option>
-                            <option value="popular">Most Liked</option>
+                            <option value="new">Newest First</option>
+                            <option value="popular">Most Engaging</option>
                         </select>
                     </div>
 
+                    <div class="community-feed stagger-children" id="communityFeed">
+                        <!-- Post cards with pulse, glass-effect, and animate-in classes will be injected here -->
+                        <div class="shimmer-post card glass-effect">
+                            <div class="shimmer" style="height: 100px;"></div>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="community-feed" id="communityFeed">
-                    <!-- posts rendered here by JS -->
-                </div>
-
-                <div class="community-right">
-                    <div class="members-card card">
-                        <h4>Top Farmers</h4>
-                        <div id="membersList"></div>
+                <!-- RIGHT SIDEBAR: Trending & Experts -->
+                <div class="community-sidebar-right animate-in-right">
+                    <div class="glass-effect trending-card">
+                        <h4>🔥 Trending Now</h4>
+                        <div id="trendingList" class="trending-items">
+                            <div class="trend-item">
+                                <span class="trend-tag">#DripIrrigation</span>
+                                <span class="trend-count">1.2k posts</span>
+                            </div>
+                            <div class="trend-item">
+                                <span class="trend-tag">#TomatoMandi</span>
+                                <span class="trend-count">850 posts</span>
+                            </div>
+                            <div class="trend-item">
+                                <span class="trend-tag">#OrganicPest</span>
+                                <span class="trend-count">640 posts</span>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="trending card">
-                        <h4>Trending</h4>
-                        <ul id="trendingList">
-                            <li>Drip kit feedback</li>
-                            <li>Tomato price surge</li>
-                            <li>Organic pest control tips</li>
-                        </ul>
+                    <div class="glass-effect experts-card" style="margin-top: 20px;">
+                        <h4>🌟 Recommended Experts</h4>
+                        <div id="membersList" class="expert-list">
+                            <!-- Expert list from JS -->
+                        </div>
+                        <button class="btn btn-link">View All Experts ➔</button>
                     </div>
                 </div>
             </div>
@@ -1277,154 +1361,106 @@
 
     <!-- ==================== MODALS ==================== -->
 
-    <!-- LOGIN PAGE/MODAL -->
+    <!-- AUTH MODAL (Login & Signup) -->
     <div id="loginModal" class="modal hidden">
-        <div class="modal-content login-modal">
-            <button class="close-btn" onclick="toggleLoginModal()">✕</button>
-            <div class="login-container">
-                <!-- Logo -->
-                <div class="login-header">
-                    <div class="login-logo">🌾</div>
-                    <h1>FarmerHub</h1>
-                    <p>Smart Agricultural Marketplace</p>
-                </div>
-
+        <div class="modal-content glass-effect floating--subtle" style="max-width: 450px; padding: 0; overflow: hidden; border-radius: 24px;">
+            <button class="close-btn" onclick="toggleLoginModal()" style="top: 20px; right: 20px; z-index: 10;">✕</button>
+            <div class="auth-banner" style="background: linear-gradient(135deg, var(--primary), #064e3b); padding: 40px 30px; text-align: center; color: white;">
+                <div style="font-size: 3rem; margin-bottom: 10px;">🌾</div>
+                <h1 style="font-size: 2rem; color: white; border: none; padding: 0; margin: 0;">Welcome to FarmerHub</h1>
+                <p style="opacity: 0.9; font-size: 0.9rem; margin-top: 5px;">Smart Marketplace for a Greener Future</p>
+            </div>
+            
+            <div style="padding: 30px;">
                 <!-- Tab Buttons -->
-                <div class="auth-tabs">
-                    <button type="button" class="tab-btn active" id="loginTabBtn"
-                        onclick="showLoginTab()">Login</button>
-                    <button type="button" class="tab-btn" id="signupTabBtn" onclick="showSignupTab()">Sign Up</button>
+                <div class="auth-tabs" style="display: flex; background: #f1f5f9; padding: 5px; border-radius: 12px; margin-bottom: 25px;">
+                    <button type="button" class="tab-btn active" id="btnShowLogin" onclick="showLoginTab()" style="flex: 1; padding: 10px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; transition: var(--transition);">Login</button>
+                    <button type="button" class="tab-btn" id="btnShowSignup" onclick="showSignupTab()" style="flex: 1; padding: 10px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; transition: var(--transition); background: transparent;">Sign Up</button>
                 </div>
 
-                <!-- USER TYPE SELECTION (SHARED) -->
-                <div class="user-type-selector">
-                    <h3>Who are you?</h3>
-                    <div class="user-type-buttons">
-                        <button type="button" class="user-type-btn active" data-type="farmer"
-                            onclick="setUserType('farmer')">👨‍🌾 Farmer</button>
-                        <button type="button" class="user-type-btn" data-type="buyer" onclick="setUserType('buyer')">🛍️
-                            Buyer</button>
-                        <button type="button" class="user-type-btn" data-type="admin"
-                            onclick="setUserType('admin')">👨‍💼 Admin</button>
-                    </div>
-                </div>
-
-                <!-- LOGIN FORM TAB -->
-                <div id="loginFormTab" class="auth-form-tab">
-                    <form onsubmit="handleLoginFormSubmit(event)" class="login-form">
+                <!-- LOGIN TAB -->
+                <div id="loginTab" class="auth-form-tab">
+                    <form onsubmit="handleLoginFormSubmit(event)" class="login-form" style="display: flex; flex-direction: column; gap: 20px;">
                         <div class="form-group">
                             <label>📧 Email Address</label>
-                            <input type="email" id="loginEmail" placeholder="Enter your email" required>
-                            <span class="error-msg" id="emailError"></span>
+                            <input type="email" id="loginEmail" placeholder="farmer@example.com" required style="background: #f8fafc; border: 1px solid #e2e8f0; width: 100%;">
                         </div>
 
                         <div class="form-group">
                             <label>🔒 Password</label>
-                            <div class="password-wrapper">
-                                <input type="password" id="loginPassword"
-                                    placeholder="Enter your password (min 6 chars)" required>
-                                <button type="button" class="show-hide-btn"
-                                    onclick="togglePasswordVisibility('loginPassword', 'loginEyeIcon')">
+                            <div class="password-wrapper" style="position: relative;">
+                                <input type="password" id="loginPassword" placeholder="••••••••" required style="background: #f8fafc; border: 1px solid #e2e8f0; width: 100%; padding-right: 45px;">
+                                <button type="button" onclick="togglePasswordVisibility('loginPassword', 'loginEyeIcon')" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; font-size: 1.2rem;">
                                     <span id="loginEyeIcon">👁️</span>
                                 </button>
                             </div>
-                            <span class="error-msg" id="passwordError"></span>
                         </div>
 
-                        <div class="form-group checkbox-group">
-                            <label><input type="checkbox" id="rememberMe"> Remember me</label>
-                            <a href="#" onclick="openForgotPasswordModal(); return false;" class="forgot-link">🔑 Forgot
-                                Password?</a>
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem;">
+                            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox"> Remember me</label>
+                            <a href="#" onclick="openForgotPasswordModal(); return false;" style="color: var(--primary); font-weight: 600; text-decoration: none;">Forgot Password?</a>
                         </div>
 
-                        <button type="submit" class="btn btn-primary btn-large" style="width: 100%;">🔓 Login</button>
-                    </form>
-
-                    <!-- SOCIAL LOGIN -->
-                    <div class="social-login">
-                        <div class="social-separator">
-                            <span>OR</span>
-                        </div>
-                        <button type="button" class="google-btn" onclick="handleGoogleLogin()" style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; border: 1px solid #ddd; padding: 12px; border-radius: 8px; background: white; cursor: pointer; font-weight: 600;">
-                            <i class="fa-brands fa-google" style="color: #4285F4; font-size: 20px;"></i>
-                            Continue with Google
+                        <button type="submit" class="btn btn-primary btn-large" style="width: 100%; border-radius: 12px;">🔓 Sign In</button>
+                        
+                        <div style="text-align: center; margin: 10px 0; color: #94a3b8; font-size: 0.8rem;">OR CONTINUE WITH</div>
+                        
+                        <button type="button" class="google-btn" onclick="handleGoogleLogin()" style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; border: 1px solid #e2e8f0; padding: 12px; border-radius: 12px; background: white; cursor: pointer; font-weight: 600; transition: var(--transition);">
+                            <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" alt="Google">
+                            Google Account
                         </button>
-                    </div>
+                    </form>
                 </div>
 
-                <!-- SIGNUP FORM TAB -->
-                <div id="signupFormTab" class="auth-form-tab hidden">
-                    <form onsubmit="handleSignupFormSubmit(event)" class="signup-form">
+                <!-- SIGNUP TAB -->
+                <div id="signupTab" class="auth-form-tab hidden">
+                    <form onsubmit="handleSignupFormSubmit(event)" class="signup-form" style="display: flex; flex-direction: column; gap: 20px;">
                         <div class="form-group">
                             <label>👤 Full Name</label>
-                            <input type="text" id="signupName" placeholder="Enter your full name" required>
-                            <span class="error-msg" id="nameError"></span>
+                            <input type="text" id="signupName" placeholder="Enter your name" required style="background: #f8fafc; border: 1px solid #e2e8f0;">
                         </div>
-
                         <div class="form-group">
                             <label>📧 Email Address</label>
-                            <input type="email" id="signupEmail" placeholder="Enter your email" required>
-                            <span class="error-msg" id="signupEmailError"></span>
+                            <input type="email" id="signupEmail" placeholder="farmer@example.com" required style="background: #f8fafc; border: 1px solid #e2e8f0;">
+                        </div>
+                        <div class="form-group">
+                            <label>🔒 Create Password</label>
+                            <input type="password" id="signupPassword" placeholder="Minimum 6 characters" required style="background: #f8fafc; border: 1px solid #e2e8f0;">
                         </div>
 
                         <div class="form-group">
-                            <label>📱 Phone Number</label>
-                            <input type="text" id="signupPhone" placeholder="Enter 10-digit phone number" required>
-                            <span class="error-msg" id="signupPhoneError"></span>
-                        </div>
-
-                        <div class="form-group">
-                            <label>🔒 Password</label>
-                            <div class="password-wrapper">
-                                <input type="password" id="signupPassword" placeholder="Min 6 characters" required>
-                                <button type="button" class="show-hide-btn"
-                                    onclick="togglePasswordVisibility('signupPassword', 'signupEyeIcon')">
-                                    <span id="signupEyeIcon">👁️</span>
-                                </button>
-                            </div>
-                            <span class="error-msg" id="signupPasswordError"></span>
-                        </div>
-
-                        <div class="form-group">
-                            <label>✅ Confirm Password</label>
-                            <div class="password-wrapper">
-                                <input type="password" id="signupConfirmPassword" placeholder="Confirm your password"
-                                    required>
-                                <button type="button" class="show-hide-btn"
-                                    onclick="togglePasswordVisibility('signupConfirmPassword', 'confirmEyeIcon')">
-                                    <span id="confirmEyeIcon">👁️</span>
-                                </button>
-                            </div>
-                            <span class="error-msg" id="signupConfirmError"></span>
-                        </div>
-
-                        <div class="form-group">
-                            <label>🎭 Choose Your Role</label>
-                            <div class="role-selector">
+                            <label>🎭 I am a...</label>
+                            <div class="role-selector" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                                 <label class="role-option">
-                                    <input type="radio" name="signupUserType" value="buyer" checked>
-                                    <span class="role-card">
-                                        <span class="role-emoji">🛒</span>
-                                        <span class="role-text">Buyer / Consumer</span>
-                                    </span>
+                                    <input type="radio" name="role" value="farmer" checked style="display: none;">
+                                    <div class="role-card-new" onclick="selectSignupRole('farmer')">
+                                        <span style="font-size: 1.5rem;">👨‍🌾</span>
+                                        <span style="font-weight: 600; font-size: 0.8rem;">Farmer</span>
+                                    </div>
                                 </label>
                                 <label class="role-option">
-                                    <input type="radio" name="signupUserType" value="farmer">
-                                    <span class="role-card">
-                                        <span class="role-emoji">👨‍🌾</span>
-                                        <span class="role-text">Farmer / Producer</span>
-                                    </span>
+                                    <input type="radio" name="role" value="buyer" style="display: none;">
+                                    <div class="role-card-new" onclick="selectSignupRole('buyer')">
+                                        <span style="font-size: 1.5rem;">🛍️</span>
+                                        <span style="font-weight: 600; font-size: 0.8rem;">Buyer</span>
+                                    </div>
                                 </label>
                             </div>
                         </div>
 
-                        <div class="form-group checkbox-group">
-                            <label><input type="checkbox" id="agreeTerms" required> I agree to Terms &
-                                Conditions</label>
+                        <!-- Extra Farmer Fields -->
+                        <div id="farmerExtraFields" class="hidden" style="display: none; flex-direction: column; gap: 15px; margin-top: 10px;">
+                            <div class="form-group">
+                                <label>📍 Location (State/District)</label>
+                                <input type="text" id="signupLocation" placeholder="E.g. Tamil Nadu, Salem" style="background: #f8fafc; border: 1px solid #e2e8f0;">
+                            </div>
+                            <div class="form-group">
+                                <label>🌱 Main Crops Grown</label>
+                                <input type="text" id="signupCrops" placeholder="E.g. Rice, Tomato" style="background: #f8fafc; border: 1px solid #e2e8f0;">
+                            </div>
                         </div>
 
-                        <button type="submit" class="btn btn-primary btn-large" style="width: 100%;">✍️ Create
-                            Account</button>
+                        <button type="submit" class="btn btn-primary btn-large" style="width: 100%; border-radius: 12px;">✍️ Create Free Account</button>
                     </form>
                 </div>
             </div>

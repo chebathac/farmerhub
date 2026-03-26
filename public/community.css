@@ -1,0 +1,372 @@
+/* ============================================================
+   COMMUNITY FEED — Premium Agricultural Social System
+   ============================================================ */
+
+.community-header {
+    text-align: center;
+    margin-bottom: 2rem;
+    padding: 2rem 0;
+}
+
+.community-header h1 {
+    font-size: 3rem;
+    background: linear-gradient(135deg, var(--primary), var(--secondary));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 0.5rem;
+}
+
+.community-layout {
+    display: grid;
+    grid-template-columns: 280px 1fr 320px;
+    gap: 2rem;
+    max-width: 1400px;
+    margin: 0 auto;
+    align-items: start;
+}
+
+/* ── Sidebars ────────────────────────────────────────────── */
+
+.community-sidebar-left, .community-sidebar-right {
+    position: sticky;
+    top: 100px;
+}
+
+.user-mini-profile {
+    padding: 1.5rem;
+    text-align: center;
+    border-radius: 20px;
+}
+
+.avatar-large {
+    width: 80px;
+    height: 80px;
+    background: var(--glass-bg);
+    border: 2px solid var(--primary-light);
+    border-radius: 50%;
+    margin: 0 auto 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.5rem;
+    box-shadow: var(--shadow-card-rest);
+}
+
+.profile-stats {
+    display: flex;
+    justify-content: space-around;
+    margin: 1.5rem 0;
+    padding: 1rem 0;
+    border-top: 1px solid var(--glass-border);
+    border-bottom: 1px solid var(--glass-border);
+}
+
+.stat {
+    display: flex;
+    flex-direction: column;
+}
+
+.stat span {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.stat strong {
+    font-size: 1.1rem;
+    color: var(--primary-dark);
+}
+
+.topic-list {
+    list-style: none;
+    margin-top: 1rem;
+}
+
+.topic-list li {
+    padding: 0.8rem 1rem;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all var(--dur-fast) var(--ease-out-expo);
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.topic-list li:hover {
+    background: var(--glass-bg);
+    color: var(--primary);
+    transform: translateX(5px);
+}
+
+.topic-list li.active {
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    font-weight: 600;
+}
+
+/* ── New Post Box ────────────────────────────────────────── */
+
+.new-post-box {
+    padding: 1.5rem;
+    border-radius: 24px;
+    margin-bottom: 2rem;
+}
+
+.post-type-selector {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.type-btn {
+    padding: 0.6rem 1.2rem;
+    border-radius: 30px;
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    font-size: 0.9rem;
+    transition: all var(--dur-fast) var(--ease-out-expo);
+    cursor: pointer;
+}
+
+.type-btn:hover {
+    background: var(--primary-light);
+    border-color: var(--primary);
+}
+
+.type-btn.active {
+    background: var(--primary);
+    color: white;
+    border-color: var(--primary);
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+}
+
+.new-post-box textarea {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.4);
+    border: 1px solid var(--glass-border);
+    border-radius: 16px;
+    padding: 1.2rem;
+    font-size: 1.1rem;
+    resize: none;
+    transition: border var(--dur-base);
+}
+
+.new-post-box textarea:focus {
+    border-color: var(--primary);
+    background: white;
+}
+
+.post-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 1.2rem;
+}
+
+.post-media-pickers {
+    display: flex;
+    gap: 1rem;
+}
+
+.media-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    padding: 0.5rem;
+    border-radius: 8px;
+    transition: background var(--dur-fast);
+}
+
+.media-btn:hover {
+    background: var(--glass-bg);
+    color: var(--primary);
+}
+
+/* ── Feed Styling ────────────────────────────────────────── */
+
+.feed-filters {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1.5rem;
+    padding: 0 0.5rem;
+    font-size: 0.9rem;
+}
+
+.feed-filters select {
+    background: transparent;
+    border: none;
+    font-weight: 600;
+    color: var(--primary);
+    cursor: pointer;
+}
+
+/* ── Post Cards ──────────────────────────────────────────── */
+
+.post-card {
+    margin-bottom: 2rem;
+    border-radius: 24px;
+    overflow: hidden;
+    background: white;
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-card-rest);
+    transition: transform var(--dur-base) var(--ease-spring), box-shadow var(--dur-base);
+}
+
+.post-card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-card-hover);
+}
+
+.post-header {
+    padding: 1.2rem 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.author-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.author-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--primary-light);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+}
+
+.author-meta h4 {
+    margin: 0;
+    font-size: 1rem;
+    color: var(--text-main);
+}
+
+.author-meta span {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.post-type-badge {
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.badge-update { background: #E0F2FE; color: #0369A1; }
+.badge-question { background: #FEF3C7; color: #92400E; }
+.badge-article { background: #F1F5F9; color: #475569; }
+.badge-alert { background: #FEE2E2; color: #991B1B; }
+
+.post-content {
+    padding: 0 1.5rem 1.5rem;
+    font-size: 1.05rem;
+    line-height: 1.6;
+    color: var(--text-main);
+}
+
+.post-images {
+    display: grid;
+    gap: 4px;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    max-height: 500px;
+    overflow: hidden;
+}
+
+.post-images img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.post-actions {
+    padding: 0.8rem 1.5rem;
+    display: flex;
+    gap: 1.5rem;
+    border-top: 1px solid var(--border-light);
+}
+
+.action-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: color var(--dur-fast);
+}
+
+.action-btn:hover {
+    color: var(--primary);
+}
+
+.action-btn.active {
+    color: var(--primary);
+}
+
+/* ── Trending & Experts ─────────────────────────────────── */
+
+.trending-card, .experts-card {
+    padding: 1.5rem;
+    border-radius: 24px;
+}
+
+.trending-items {
+    margin-top: 1rem;
+}
+
+.trend-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 1rem 0;
+    border-bottom: 1px solid var(--glass-border);
+}
+
+.trend-item:last-child { border-bottom: none; }
+
+.trend-tag {
+    color: var(--primary-dark);
+    font-weight: 600;
+}
+
+.trend-count {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.expert-list {
+    margin-top: 1rem;
+}
+
+.expert-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0.8rem 0;
+}
+
+.expert-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--glass-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.2rem;
+}
