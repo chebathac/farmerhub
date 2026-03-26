@@ -1,4 +1,67 @@
-// ==================== DATA & VARIABLES ====================
+/**
+ * GEOLOCATION & ADDRESS DETECTION
+ * Uses the browser Geolocation API and Nominatim for Reverse Geocoding
+ */
+async function detectUserLocation(context = 'origin') {
+    if (!navigator.geolocation) {
+        alert("Geolocation is not supported by your browser");
+        return;
+    }
+
+    const btn = event?.target || document.querySelector(`button[onclick*="${context}"]`);
+    const originalText = btn ? btn.innerHTML : "Detect Location";
+    if (btn) btn.innerHTML = "⏳ Detecting...";
+
+    navigator.geolocation.getCurrentPosition(async (position) => {
+        const { latitude, longitude } = position.coords;
+        console.log(`📍 Detected Coords: ${latitude}, ${longitude}`);
+
+        try {
+            // Reverse Geocoding using Nominatim (Free, no API key required for low volume)
+            const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`);
+            const data = await response.json();
+
+            if (data && data.address) {
+                const state = data.address.state || data.address.province || "";
+                const district = data.address.state_district || data.address.county || data.address.city || "";
+                const village = data.address.suburb || data.address.neighborhood || data.address.town || "";
+
+                if (context === 'origin') {
+                    if (document.getElementById('originState')) document.getElementById('originState').value = state;
+                    if (document.getElementById('originDistrict')) document.getElementById('originDistrict').value = district;
+                } else if (context === 'insurance') {
+                    if (document.getElementById('insFarmLocation')) document.getElementById('insFarmLocation').value = village || district;
+                    if (document.getElementById('insDistrict')) document.getElementById('insDistrict').value = district;
+                }
+                
+                showToast(`📍 Location detected: ${district}, ${state}`);
+            }
+        } catch (error) {
+            console.error("Reverse geocoding failed:", error);
+            showToast("⚠️ Could not resolve address, please enter manually.", "error");
+        } finally {
+            if (btn) btn.innerHTML = originalText;
+        }
+    }, (error) => {
+        console.error("Geolocation error:", error);
+        alert("Please enable location permissions in your browser to use this feature.");
+        if (btn) btn.innerHTML = originalText;
+    });
+}
+
+function showToast(message, type = 'success') {
+    // Simple toast implementation or use existing if any
+    console.log(`TOAST [${type}]: ${message}`);
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.style.cssText = `position: fixed; bottom: 20px; right: 20px; padding: 12px 24px; background: ${type === 'success' ? '#2e7d32' : '#d32f2f'}; color: white; border-radius: 8px; z-index: 10000; box-shadow: 0 4px 12px rgba(0,0,0,0.15); animation: slideIn 0.3s ease-out;`;
+    toast.innerHTML = message;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+        toast.style.animation = 'slideOut 0.3s ease-in';
+        setTimeout(() => toast.remove(), 300);
+    }, 4000);
+}
 let cart = [];
 let currentUser = null;
 let currentUserPhone = null;
@@ -7,6 +70,9 @@ let isLoggedIn = false;
 
 // ==================== DATABASE CONFIGURATION ====================
 let useFirestore = true;
+const API_BASE_URL = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
+    ? 'http://localhost:3000/api' 
+    : '/api'; // Fallback to current relative path if hosted properly
 
 function getFirebaseAuth() {
   if (typeof firebase === 'undefined' || !firebase.auth) return null;
@@ -18,75 +84,42 @@ function getFirestoreDb() {
   return firebase.firestore();
 }
 
-function getApiBaseUrl() {
-  return (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
-    ? 'http://localhost:3000' 
-    : '';
-}
-
-async function saveOrderToMongoDB(orderData) {
+async function fetchProductsFromFirestore() {
   try {
-    const baseUrl = getApiBaseUrl();
-    const response = await fetch(`${baseUrl}/api/orders`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-user-role': currentUserType || 'buyer' 
-      },
-      body: JSON.stringify(orderData)
-    });
-    if (!response.ok) throw new Error('Failed to save order to MongoDB');
-    return await response.json();
-  } catch (err) {
-    console.error('Error saving order to MongoDB:', err);
-    // Even if it fails, we continue locally for now but log it
-    return null;
-  }
-}
-
-async function fetchProductsFromMongoDB() {
-  try {
-    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
-      ? 'http://localhost:3000' 
-      : '';
-    const response = await fetch(`${baseUrl}/api/products`);
-    const data = await response.json();
-    if (data && data.length > 0) {
-        if (typeof products !== 'undefined') {
-            products.length = 0;
-            data.forEach(p => products.push(p));
+    const data = await window.getAllDocuments('products');
+    if (data) {
+        // Filter based on role
+        if (window.currentUserType !== 'admin') {
+            products = data.filter(p => p.approved === true);
+        } else {
+            products = data;
         }
-        if (typeof renderMarketplace === 'function') renderMarketplace();
+        renderMarketplace();
     }
   } catch (err) {
     console.warn('MongoDB products fetch failed:', err);
   }
+  return products;
 }
 
-// Keep the old name for compatibility if needed, but point to MongoDB
-const fetchProductsFromFirestore = fetchProductsFromMongoDB;
-
-async function fetchCommunityPostsFromMongoDB() {
+async function fetchCommunityPostsFromFirestore() {
   try {
-    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
-      ? 'http://localhost:3000' 
-      : '';
-    const response = await fetch(`${baseUrl}/api/posts`);
-    const data = await response.json();
-    if (data && data.length > 0) {
-        if (typeof communityPosts !== 'undefined') {
-            communityPosts.length = 0;
-            data.forEach(p => communityPosts.push(p));
+    const data = await window.getAllDocuments('posts');
+    if (data) {
+        communityPosts.length = 0; // Clear existing
+        
+        let filteredData = data;
+        if (window.currentUserType !== 'admin') {
+            filteredData = data.filter(p => p.approved === true);
         }
-        if (typeof renderCommunityPosts === 'function') renderCommunityPosts();
+        
+        filteredData.forEach(p => communityPosts.push(p));
+        renderCommunityPosts();
     }
   } catch (err) {
     console.warn('MongoDB posts fetch failed:', err);
   }
 }
-
-// Keep the old name for compatibility if needed, but point to MongoDB
-const fetchCommunityPostsFromFirestore = fetchCommunityPostsFromMongoDB;
 
 // Translation dictionary for simple internationalization
 const translations = {
@@ -159,434 +192,347 @@ const translations = {
 };
 
 
-// Sample products database
-const products = [
-  {
-    id: 1,
-    name: "Hybrid Rice Seeds",
-    price: 450,
-    originalPrice: 600,
-    rating: 4.8,
-    reviews: 2500,
-    discount: 25,
-    delivery: "Free",
-    image: "🌱"
-  },
-  {
-    id: 2,
-    name: "NPK Fertilizer 20-20-20",
-    price: 350,
-    originalPrice: 500,
-    rating: 4.5,
-    reviews: 1800,
-    discount: 30,
-    delivery: "2-Day",
-    image: "🧪"
-  },
-  {
-    id: 3,
-    name: "Organic Pesticide 1L",
-    price: 280,
-    originalPrice: 400,
-    rating: 5.0,
-    reviews: 3200,
-    discount: 30,
-    delivery: "Free",
-    image: "🐝"
-  },
-  {
-    id: 4,
-    name: "Drip Irrigation Kit",
-    price: 2500,
-    originalPrice: 3500,
-    rating: 4.4,
-    reviews: 980,
-    discount: 28,
-    delivery: "3-Day",
-    image: "💧"
-  },
-  {
-    id: 5,
-    name: "Micro Nutrient Mix",
-    price: 180,
-    originalPrice: 250,
-    rating: 4.6,
-    reviews: 450,
-    discount: 28,
-    delivery: "Free",
-    image: "⚗️"
-  },
-  {
-    id: 6,
-    name: "Organic Jute Twine",
-    price: 120,
-    originalPrice: 180,
-    rating: 4.3,
-    reviews: 320,
-    discount: 33,
-    delivery: "Free",
-    image: "🧵"
-  }
-];
+// Data will be fetched from data.json or Supabase
+let products = [];
+let farmers = [];
 
-// ==================== FARMERS DATA ====================
-const farmers = [
-  {
-    id: 1,
-    name: 'Ramesh Kumar',
-    image: '👨‍🌾',
-    imageUrl: 'https://via.placeholder.com/64?text=RK',
-    identity: {
-      village: 'Poondi',
-      district: 'Thiruvallur',
-      state: 'Tamil Nadu',
-      verified: true,
-      yearsExperience: 12,
-      farmingType: 'Organic'
-    },
-    overview: {
-      totalLand: '≈ 5 acres',
-      majorCrops: ['Rice', 'Tomatoes', 'Green Chillies'],
-      farmingMethod: 'Intercropping, organic manure',
-      waterSource: 'Borewell + seasonal rainfed',
-      seasonalAvailability: 'Tomatoes (Nov-Mar), Rice (Monsoon)'
-    },
-    products: [
-      { id: 'p1', name: 'Tomato - Fresh Harvest', image: '🍅', category: 'Vegetable', price: 18, unit: 'kg', qty: 120, harvestDate: '2026-03-10', grade: 'A' },
-      { id: 'p2', name: 'Basmati Rice (Local)', image: '🌾', category: 'Grain', price: 48, unit: 'kg', qty: 300, harvestDate: '2025-11-01', grade: 'A+' }
-    ],
-    ratings: {
-      avg: 4.6,
-      count: 142,
-      reviews: [
-        { by: 'S. Kumar', text: 'Very fresh tomatoes, good packing.', photos: ['🍅'] },
-        { by: 'Latha', text: 'Timely delivery and good quality rice.' }
-      ]
-    },
-    location: {
-      text: 'Poondi, Thiruvallur, TN',
-      approxRadiusKm: 30
-    },
-    delivery: {
-      homeDelivery: true,
-      pickup: true,
-      deliveryRadiusKm: 30
-    },
-    trust: {
-      verifiedByPlatform: true,
-      successfulOrders: 320,
-      repeatBuyersPercent: 26,
-      joinedYear: 2016
-    },
-    // internal contact (not public)
-    _contact: { phone: '9876543210' }
-  },
-  {
-    id: 2,
-    name: 'Asha Devi',
-    image: '👩‍🌾',
-    identity: {
-      village: 'Kanchipuram Rural',
-      district: 'Kanchipuram',
-      state: 'Tamil Nadu',
-      verified: true,
-      yearsExperience: 8,
-      farmingType: 'Natural'
-    },
-    overview: {
-      totalLand: '≈ 3 acres',
-      majorCrops: ['Millets', 'Pulses'],
-      farmingMethod: 'Seed saving, minimal tillage',
-      waterSource: 'Rainfed',
-      seasonalAvailability: 'Millets (Year-round), Pulses (Oct-Jan)'
-    },
-    products: [
-      { id: 'p3', name: 'Pearl Millet (Bajra)', image: '🌾', category: 'Grain', price: 32, unit: 'kg', qty: 200, harvestDate: '2026-01-15', grade: 'A' }
-    ],
-    ratings: { avg: 4.8, count: 86, reviews: [{ by: 'Rani', text: 'Excellent millet, cooks well.' }] },
-    location: { text: 'Kanchipuram Rural, Kanchipuram, TN', approxRadiusKm: 25 },
-    delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 25 },
-    trust: { verifiedByPlatform: true, successfulOrders: 180, repeatBuyersPercent: 34, joinedYear: 2019 },
-    _contact: { phone: '9123456780' }
-  },
-  {
-    id: 3,
-    name: 'Mohan Lal',
-    image: '👨‍🌾',
-    identity: { village: 'Kavalur', district: 'Vellore', state: 'Tamil Nadu', verified: true, yearsExperience: 20, farmingType: 'Conventional' },
-    overview: { totalLand: '≈ 12 acres', majorCrops: ['Cotton', 'Groundnut'], farmingMethod: 'Drip irrigation, soil testing', waterSource: 'Borewell', seasonalAvailability: 'Cotton (June-Oct)' },
-    products: [{ id: 'p4', name: 'Raw Cotton Bales', image: '🧺', category: 'Fiber', price: 260, unit: 'kg', qty: 50, harvestDate: '2025-12-01', grade: 'B' }],
-    ratings: { avg: 4.4, count: 64, reviews: [{ by: 'Anand', text: 'Good quality cotton.' }] },
-    location: { text: 'Kavalur, Vellore, TN', approxRadiusKm: 40 },
-    delivery: { homeDelivery: false, pickup: true, deliveryRadiusKm: 40 },
-    trust: { verifiedByPlatform: true, successfulOrders: 95, repeatBuyersPercent: 18, joinedYear: 2012 },
-    _contact: { phone: '9988776655' }
-  },
-  // additional sample farmers
-  {
-    id: 4,
-    name: 'Priya R.',
-    image: '👩‍🌾',
-    imageUrl: 'https://via.placeholder.com/64?text=PR',
-    identity: { village: 'Salem', district: 'Salem', state: 'Tamil Nadu', verified: true, yearsExperience: 5, farmingType: 'Organic' },
-    overview: { totalLand: '≈ 4 acres', majorCrops: ['Spinach', 'Beans'], farmingMethod: 'Organic fertilizers', waterSource: 'Canal', seasonalAvailability: 'Spinach (Jan-Jun)' },
-    products: [{ id: 'p5', name: 'Spinach Bunch', image: '🥬', category: 'Vegetable', price: 12, unit: 'kg', qty: 150, harvestDate: '2026-02-20', grade: 'A' }],
-    ratings: { avg: 4.7, count: 58, reviews: [{ by: 'Sita', text: 'Fresh produce!' }] },
-    location: { text: 'Salem, TN', approxRadiusKm: 20 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 20 },
-    trust: { verifiedByPlatform: true, successfulOrders: 80, repeatBuyersPercent: 40, joinedYear: 2020 }, _contact: { phone: '9100000004' }
-  },
-  {
-    id: 5,
-    name: 'Vijay Kumar',
-    image: '👨‍🌾',
-    imageUrl: 'https://via.placeholder.com/64?text=VK',
-    identity: { village: 'Coimbatore', district: 'Coimbatore', state: 'Tamil Nadu', verified: false, yearsExperience: 10, farmingType: 'Conventional' },
-    overview: { totalLand: '≈ 6 acres', majorCrops: ['Sugarcane'], farmingMethod: 'Chemical fertilizers', waterSource: 'Borewell', seasonalAvailability: 'Sugarcane (Year-round)' },
-    products: [{ id: 'p6', name: 'Sugarcane Stalk', image: '🌿', category: 'Crop', price: 5, unit: 'kg', qty: 1000, harvestDate: '2026-04-01', grade: 'B' }],
-    ratings: { avg: 4.2, count: 32, reviews: [{ by: 'Arun', text: 'Fair price.' }] },
-    location: { text: 'Coimbatore, TN', approxRadiusKm: 50 }, delivery: { homeDelivery: false, pickup: true, deliveryRadiusKm: 50 },
-    trust: { verifiedByPlatform: false, successfulOrders: 45, repeatBuyersPercent: 20, joinedYear: 2018 }, _contact: { phone: '9100000005' }
-  },
-  {
-    id: 6,
-    name: 'Lakshmi N.',
-    image: '👩‍🌾',
-    imageUrl: 'https://via.placeholder.com/64?text=LN',
-    identity: { village: 'Madurai', district: 'Madurai', state: 'Tamil Nadu', verified: true, yearsExperience: 7, farmingType: 'Natural' },
-    overview: { totalLand: '≈ 2 acres', majorCrops: ['Banana'], farmingMethod: 'Natural pesticides', waterSource: 'Rainfed', seasonalAvailability: 'Banana (Year-round)' },
-    products: [{ id: 'p7', name: 'Bananas', image: '🍌', category: 'Fruit', price: 30, unit: 'dozen', qty: 200, harvestDate: '2026-05-01', grade: 'A' }],
-    ratings: { avg: 4.9, count: 120, reviews: [{ by: 'Meena', text: 'Sweet and fresh!' }] },
-    location: { text: 'Madurai, TN', approxRadiusKm: 15 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 15 },
-    trust: { verifiedByPlatform: true, successfulOrders: 200, repeatBuyersPercent: 80, joinedYear: 2021 }, _contact: { phone: '9100000006' }
-  },
-  {
-    id: 7,
-    name: 'Arun P.',
-    image: '👨‍🌾', imageUrl: 'https://via.placeholder.com/64?text=AP',
-    identity: { village: 'Trichy', district: 'Trichy', state: 'Tamil Nadu', verified: true, yearsExperience: 9, farmingType: 'Organic' },
-    overview: { totalLand: '≈ 7 acres', majorCrops: ['Paddy'], farmingMethod: 'Organic compost', waterSource: 'Canal', seasonalAvailability: 'Paddy (Monsoon)' },
-    products: [{ id: 'p8', name: 'Paddy Rice', image: '🌾', category: 'Grain', price: 40, unit: 'kg', qty: 400, harvestDate: '2026-07-01', grade: 'A' }],
-    ratings: { avg: 4.5, count: 70, reviews: [{ by: 'Ram', text: 'Good yield.' }] },
-    location: { text: 'Trichy, TN', approxRadiusKm: 30 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 30 },
-    trust: { verifiedByPlatform: true, successfulOrders: 110, repeatBuyersPercent: 50, joinedYear: 2017 }, _contact: { phone: '9100000007' }
-  },
-  {
-    id: 8,
-    name: 'Sangeeta K.',
-    image: '👩‍🌾', imageUrl: 'https://via.placeholder.com/64?text=SK',
-    identity: { village: 'Chennai', district: 'Chennai', state: 'Tamil Nadu', verified: false, yearsExperience: 4, farmingType: 'Hydroponic' },
-    overview: { totalLand: '≈ 1 acre', majorCrops: ['Lettuce'], farmingMethod: 'Hydroponics', waterSource: 'Recycled', seasonalAvailability: 'Lettuce (Year-round)' },
-    products: [{ id: 'p9', name: 'Hydroponic Lettuce', image: '🥬', category: 'Vegetable', price: 60, unit: 'kg', qty: 80, harvestDate: '2026-03-15', grade: 'A' }],
-    ratings: { avg: 4.3, count: 30, reviews: [{ by: 'Nina', text: 'Nice texture.' }] },
-    location: { text: 'Chennai, TN', approxRadiusKm: 10 }, delivery: { homeDelivery: true, pickup: false, deliveryRadiusKm: 10 },
-    trust: { verifiedByPlatform: false, successfulOrders: 38, repeatBuyersPercent: 15, joinedYear: 2022 }, _contact: { phone: '9100000008' }
-  },
-  {
-    id: 9,
-    name: 'Raju M.',
-    image: '👨‍🌾', imageUrl: 'https://via.placeholder.com/64?text=RM',
-    identity: { village: 'Tirunelveli', district: 'Tirunelveli', state: 'Tamil Nadu', verified: true, yearsExperience: 11, farmingType: 'Conventional' },
-    overview: { totalLand: '≈ 9 acres', majorCrops: ['Banana'], farmingMethod: 'Fertilizers', waterSource: 'Borewell', seasonalAvailability: 'Banana (Year-round)' },
-    products: [{ id: 'p10', name: 'Banana Bunch', image: '🍌', category: 'Fruit', price: 25, unit: 'kg', qty: 250, harvestDate: '2026-04-20', grade: 'A' }],
-    ratings: { avg: 4.1, count: 45, reviews: [{ by: 'Suresh', text: 'Satisfactory.' }] },
-    location: { text: 'Tirunelveli, TN', approxRadiusKm: 35 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 35 },
-    trust: { verifiedByPlatform: true, successfulOrders: 90, repeatBuyersPercent: 30, joinedYear: 2014 }, _contact: { phone: '9100000009' }
-  },
-  {
-    id: 10,
-    name: 'Deepa S.',
-    image: '👩‍🌾', imageUrl: 'https://via.placeholder.com/64?text=DS',
-    identity: { village: 'Erode', district: 'Erode', state: 'Tamil Nadu', verified: true, yearsExperience: 6, farmingType: 'Organic' },
-    overview: { totalLand: '≈ 4 acres', majorCrops: ['Turmeric'], farmingMethod: 'Organic practices', waterSource: 'River', seasonalAvailability: 'Turmeric (Oct-Mar)' },
-    products: [{ id: 'p11', name: 'Turmeric Rhizomes', image: '🌿', category: 'Spice', price: 100, unit: 'kg', qty: 200, harvestDate: '2026-03-30', grade: 'A+' }],
-    ratings: { avg: 4.6, count: 52, reviews: [{ by: 'Anu', text: 'Very good turmeric.' }] },
-    location: { text: 'Erode, TN', approxRadiusKm: 25 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 25 },
-    trust: { verifiedByPlatform: true, successfulOrders: 120, repeatBuyersPercent: 60, joinedYear: 2019 }, _contact: { phone: '9100000010' }
-  },
-  {
-    id: 11,
-    name: 'Kumar G.',
-    image: '👨‍🌾', imageUrl: 'https://via.placeholder.com/64?text=KG',
-    identity: { village: 'Tiruppur', district: 'Tiruppur', state: 'Tamil Nadu', verified: false, yearsExperience: 13, farmingType: 'Conventional' },
-    overview: { totalLand: '≈ 7 acres', majorCrops: ['Wheat'], farmingMethod: 'High yield seeds', waterSource: 'Borewell', seasonalAvailability: 'Wheat (Winter)' },
-    products: [{ id: 'p12', name: 'Wheat Grain', image: '🌾', category: 'Grain', price: 38, unit: 'kg', qty: 300, harvestDate: '2026-02-10', grade: 'B' }],
-    ratings: { avg: 4.0, count: 40, reviews: [{ by: 'Kajal', text: 'Decent.' }] },
-    location: { text: 'Tiruppur, TN', approxRadiusKm: 40 }, delivery: { homeDelivery: false, pickup: true, deliveryRadiusKm: 40 },
-    trust: { verifiedByPlatform: false, successfulOrders: 60, repeatBuyersPercent: 22, joinedYear: 2013 }, _contact: { phone: '9100000011' }
-  },
-  {
-    id: 12,
-    name: 'Priyanka R.',
-    image: '👩‍🌾', imageUrl: 'https://via.placeholder.com/64?text=PR',
-    identity: { village: 'Kanchipuram', district: 'Kanchipuram', state: 'Tamil Nadu', verified: true, yearsExperience: 9, farmingType: 'Natural' },
-    overview: { totalLand: '≈ 2 acres', majorCrops: ['Coconut'], farmingMethod: 'Natural pest control', waterSource: 'Rainfed', seasonalAvailability: 'Coconut (Year-round)' },
-    products: [{ id: 'p13', name: 'Coconut', image: '🥥', category: 'Fruit', price: 80, unit: 'piece', qty: 150, harvestDate: '2026-03-25', grade: 'A' }],
-    ratings: { avg: 4.7, count: 75, reviews: [{ by: 'Hari', text: 'Fresh coconut!' }] },
-    location: { text: 'Kanchipuram, TN', approxRadiusKm: 20 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 20 },
-    trust: { verifiedByPlatform: true, successfulOrders: 130, repeatBuyersPercent: 70, joinedYear: 2020 }, _contact: { phone: '9100000012' }
-  },
-  {
-    id: 13,
-    name: 'Manoj S.',
-    image: '👨‍🌾', imageUrl: 'https://via.placeholder.com/64?text=MS',
-    identity: { village: 'Puducherry', district: 'Puducherry', state: 'Puducherry', verified: true, yearsExperience: 14, farmingType: 'Organic' },
-    overview: { totalLand: '≈ 8 acres', majorCrops: ['Tomato', 'Chilli'], farmingMethod: 'Organic manure', waterSource: 'Canal', seasonalAvailability: 'Chilli (Jul-Dec)' },
-    products: [{ id: 'p14', name: 'Red Chilli', image: '🌶️', category: 'Spice', price: 120, unit: 'kg', qty: 180, harvestDate: '2026-06-10', grade: 'A' }],
-    ratings: { avg: 4.5, count: 90, reviews: [{ by: 'Vijay', text: 'Spicy and good quality.' }] },
-    location: { text: 'Puducherry', approxRadiusKm: 25 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 25 },
-    trust: { verifiedByPlatform: true, successfulOrders: 150, repeatBuyersPercent: 55, joinedYear: 2015 }, _contact: { phone: '9100000013' }
-  },
-  {
-    id: 14,
-    name: 'Radha K.',
-    image: '👩‍🌾', imageUrl: 'https://via.placeholder.com/64?text=RK',
-    identity: { village: 'Nagercoil', district: 'Kanyakumari', state: 'Tamil Nadu', verified: false, yearsExperience: 6, farmingType: 'Conventional' },
-    overview: { totalLand: '≈ 3 acres', majorCrops: ['Cabbage'], farmingMethod: 'Chemical fertilizers', waterSource: 'Borewell', seasonalAvailability: 'Cabbage (Nov-Feb)' },
-    products: [{ id: 'p15', name: 'Cabbage Head', image: '🥬', category: 'Vegetable', price: 25, unit: 'piece', qty: 120, harvestDate: '2026-01-20', grade: 'B' }],
-    ratings: { avg: 4.0, count: 35, reviews: [{ by: 'Sasi', text: 'Ok quality.' }] },
-    location: { text: 'Nagercoil, TN', approxRadiusKm: 30 }, delivery: { homeDelivery: false, pickup: true, deliveryRadiusKm: 30 },
-    trust: { verifiedByPlatform: false, successfulOrders: 50, repeatBuyersPercent: 25, joinedYear: 2019 }, _contact: { phone: '9100000014' }
-  },
-  {
-    id: 15,
-    name: 'Suresh P.',
-    image: '👨‍🌾', imageUrl: 'https://via.placeholder.com/64?text=SP',
-    identity: { village: 'Karur', district: 'Karur', state: 'Tamil Nadu', verified: true, yearsExperience: 10, farmingType: 'Organic' },
-    overview: { totalLand: '≈ 5 acres', majorCrops: ['Banana'], farmingMethod: 'Organic pesticides', waterSource: 'River', seasonalAvailability: 'Banana (Year-round)' },
-    products: [{ id: 'p16', name: 'Banana Bunch', image: '🍌', category: 'Fruit', price: 28, unit: 'kg', qty: 200, harvestDate: '2026-04-15', grade: 'A' }],
-    ratings: { avg: 4.6, count: 60, reviews: [{ by: 'Priya', text: 'Sweet bananas.' }] },
-    location: { text: 'Karur, TN', approxRadiusKm: 20 }, delivery: { homeDelivery: true, pickup: false, deliveryRadiusKm: 20 },
-    trust: { verifiedByPlatform: true, successfulOrders: 100, repeatBuyersPercent: 60, joinedYear: 2018 }, _contact: { phone: '9100000015' }
-  },
-  {
-    id: 16,
-    name: 'Kavitha J.',
-    image: '👩‍🌾', imageUrl: 'https://via.placeholder.com/64?text=KJ',
-    identity: { village: 'Tiruchengode', district: 'Namakkal', state: 'Tamil Nadu', verified: false, yearsExperience: 7, farmingType: 'Conventional' },
-    overview: { totalLand: '≈ 4 acres', majorCrops: ['Groundnut'], farmingMethod: 'Chemical', waterSource: 'Borewell', seasonalAvailability: 'Groundnut (Oct-Feb)' },
-    products: [{ id: 'p17', name: 'Groundnut Kernels', image: '🥜', category: 'Nut', price: 120, unit: 'kg', qty: 150, harvestDate: '2026-02-28', grade: 'A' }],
-    ratings: { avg: 4.2, count: 40, reviews: [{ by: 'Ravi', text: 'Tasty.' }] },
-    location: { text: 'Tiruchengode, TN', approxRadiusKm: 30 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 30 },
-    trust: { verifiedByPlatform: false, successfulOrders: 70, repeatBuyersPercent: 30, joinedYear: 2021 }, _contact: { phone: '9100000016' }
-  },
-  {
-    id: 17,
-    name: 'Madhavan L.',
-    image: '👨‍🌾', imageUrl: 'https://via.placeholder.com/64?text=ML',
-    identity: { village: 'Tuticorin', district: 'Tuticorin', state: 'Tamil Nadu', verified: true, yearsExperience: 18, farmingType: 'Organic' },
-    overview: { totalLand: '≈ 10 acres', majorCrops: ['Coconut'], farmingMethod: 'Organic', waterSource: 'Rainfed', seasonalAvailability: 'Coconut (Year-round)' },
-    products: [{ id: 'p18', name: 'Coconut', image: '🥥', category: 'Fruit', price: 85, unit: 'piece', qty: 300, harvestDate: '2026-05-10', grade: 'A' }],
-    ratings: { avg: 4.8, count: 140, reviews: [{ by: 'Sundar', text: 'Great coconuts.' }] },
-    location: { text: 'Tuticorin, TN', approxRadiusKm: 50 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 50 },
-    trust: { verifiedByPlatform: true, successfulOrders: 220, repeatBuyersPercent: 75, joinedYear: 2010 }, _contact: { phone: '9100000017' }
-  },
-  {
-    id: 18,
-    name: 'Shruthi V.',
-    image: '👩‍🌾', imageUrl: 'https://via.placeholder.com/64?text=SV',
-    identity: { village: 'Dindigul', district: 'Dindigul', state: 'Tamil Nadu', verified: true, yearsExperience: 12, farmingType: 'Natural' },
-    overview: { totalLand: '≈ 6 acres', majorCrops: ['Turmeric'], farmingMethod: 'Natural farming', waterSource: 'Canal', seasonalAvailability: 'Turmeric (Oct-Mar)' },
-    products: [{ id: 'p19', name: 'Turmeric', image: '🌿', category: 'Spice', price: 95, unit: 'kg', qty: 250, harvestDate: '2026-03-05', grade: 'A' }],
-    ratings: { avg: 4.7, count: 100, reviews: [{ by: 'Meera', text: 'Very aromatic.' }] },
-    location: { text: 'Dindigul, TN', approxRadiusKm: 30 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 30 },
-    trust: { verifiedByPlatform: true, successfulOrders: 170, repeatBuyersPercent: 65, joinedYear: 2016 }, _contact: { phone: '9100000018' }
-  },
-  {
-    id: 19,
-    name: 'Vasanth R.',
-    image: '👨‍🌾', imageUrl: 'https://via.placeholder.com/64?text=VR',
-    identity: { village: 'Salem', district: 'Salem', state: 'Tamil Nadu', verified: false, yearsExperience: 5, farmingType: 'Conventional' },
-    overview: { totalLand: '≈ 3 acres', majorCrops: ['Corn'], farmingMethod: 'Chemical', waterSource: 'Borewell', seasonalAvailability: 'Corn (Kharif)' },
-    products: [{ id: 'p20', name: 'Corn Kernels', image: '🌽', category: 'Grain', price: 28, unit: 'kg', qty: 180, harvestDate: '2026-06-15', grade: 'B' }],
-    ratings: { avg: 4.1, count: 30, reviews: [{ by: 'Raju', text: 'Good quality.' }] },
-    location: { text: 'Salem, TN', approxRadiusKm: 25 }, delivery: { homeDelivery: false, pickup: true, deliveryRadiusKm: 25 },
-    trust: { verifiedByPlatform: false, successfulOrders: 55, repeatBuyersPercent: 20, joinedYear: 2022 }, _contact: { phone: '9100000019' }
-  },
-  {
-    id: 20,
-    name: 'Anitha R.',
-    image: '👩‍🌾', imageUrl: 'https://via.placeholder.com/64?text=AR',
-    identity: { village: 'Vellore', district: 'Vellore', state: 'Tamil Nadu', verified: true, yearsExperience: 8, farmingType: 'Organic' },
-    overview: { totalLand: '≈ 4 acres', majorCrops: ['Tomato', 'Okra'], farmingMethod: 'Organic', waterSource: 'Borewell', seasonalAvailability: 'Okra (May-Sep)' },
-    products: [{ id: 'p21', name: 'Okra', image: '🫑', category: 'Vegetable', price: 35, unit: 'kg', qty: 160, harvestDate: '2026-04-25', grade: 'A' }],
-    ratings: { avg: 4.5, count: 60, reviews: [{ by: 'Kala', text: 'Crisp okra.' }] },
-    location: { text: 'Vellore, TN', approxRadiusKm: 30 }, delivery: { homeDelivery: true, pickup: true, deliveryRadiusKm: 30 },
-    trust: { verifiedByPlatform: true, successfulOrders: 90, repeatBuyersPercent: 50, joinedYear: 2019 }, _contact: { phone: '9100000020' }
-  }
-];
+function initSupabaseRealtime() {
+  // Obsolete: Realtime handled by Firestore onSnapshot where needed
+}
 
-// ==================== PAGE NAVIGATION & RBAC ====================
-function showSection(sectionId) {
-  // Define role-based permissions
-  const roles = {
-    guest: ['home', 'prices', 'disease', 'weather', 'register'],
-    buyer: ['home', 'buy', 'prices', 'disease', 'weather', 'farmers', 'loans', 'insurance', 'support', 'community', 'profile'],
-    farmer: ['home', 'buy', 'sell', 'prices', 'disease', 'weather', 'farmers', 'dashboard', 'loans', 'insurance', 'support', 'community', 'profile'],
-    admin: ['home', 'buy', 'sell', 'prices', 'disease', 'weather', 'farmers', 'dashboard', 'loans', 'insurance', 'support', 'community', 'adminPanel', 'profile']
+async function fetchAppData() {
+  try {
+    // Load local fallback data first
+    const response = await fetch('data.json');
+    if (response.ok) {
+        const data = await response.json();
+        products = data.products || [];
+        farmers = data.farmers || [];
+    }
+
+    // Load dynamic data from Firestore
+    await fetchProductsFromFirestore();
+    await fetchCommunityPostsFromFirestore();
+    
+    // Also try to load farmers from MongoDB
+    try {
+        const usersData = await window.getAllDocuments('users');
+        if (usersData && usersData.length > 0) {
+            const onlyFarmers = usersData.filter(u => u.userType === 'farmer');
+            // Merge or replace
+            farmers = [...farmers, ...onlyFarmers.filter(ff => !farmers.find(f => f.uid === ff.uid))];
+        }
+    } catch (e) { console.warn('No farmers in MongoDB yet'); }
+
+    console.log('✅ Application data loaded successfully from Firestore');
+  } catch (err) {
+    console.error('❌ Error loading application data:', err);
+  }
+}
+
+// ==================== PAGE NAVIGATION ====================
+
+// ==================== ROLE BASED UI ====================
+function applyRoleBasedUI(userType) {
+  if (!userType) return;
+  const isFarmer = userType === 'farmer';
+  const isBuyer = userType === 'buyer';
+
+  const toggleVisibility = (id, show) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = show ? 'inline-flex' : 'none';
   };
 
-  const userRole = currentUserType || 'guest';
-  const allowedSections = roles[userRole === 'admin' ? 'admin' : (isLoggedIn ? userRole : 'guest')];
+  // Farmer specific links
+  toggleVisibility('nav-sell', isFarmer);
+  toggleVisibility('nav-dashboard', isFarmer);
+  toggleVisibility('nav-loans', isFarmer);
+  toggleVisibility('nav-equipment', isFarmer);
+  toggleVisibility('nav-insurance', isFarmer);
+  toggleVisibility('nav-disease', isFarmer);
+
+  // Admin specific links
+  toggleVisibility('nav-admin', userType === 'admin');
+
+  // Generic links (shown to both)
+  toggleVisibility('nav-home', true);
+  toggleVisibility('nav-buy', true);
+  toggleVisibility('nav-farmers', true);
+  toggleVisibility('nav-prices', true);
+  toggleVisibility('nav-weather', true);
+  toggleVisibility('nav-community', true);
+  toggleVisibility('nav-support', true);
+}
+
+function showSection(sectionId) {
+  // Define protected sections that require login
+  const protectedSections = ['sell', 'dashboard', 'community', 'loans', 'insurance', 'support'];
 
   // For protected sections, check if user is logged in
-  if (!isLoggedIn && !roles.guest.includes(sectionId)) {
+  if (protectedSections.includes(sectionId) && !isLoggedIn) {
     showNotification('🔒 Please login first to access this feature.');
-    toggleLoginModal();
-    return;
+    toggleLoginModal(); // Open the login modal
+    return; // Stop navigation to the protected section
   }
 
-  // Check role permission
-  if (!allowedSections.includes(sectionId)) {
-    showNotification('🚫 You do not have permission to access ' + sectionId);
-    return;
-  }
-
-  // Hero Landing management
-  const hero = document.getElementById('heroLanding');
-  const featStrip = document.querySelector('.features-strip');
-  if (sectionId === 'home' && !isLoggedIn) {
-    if (hero) hero.style.display = 'block';
-    if (featStrip) featStrip.style.display = 'flex';
-  } else {
-    if (hero) hero.style.display = 'none';
-    if (featStrip) featStrip.style.display = 'none';
-  }
-
-  // Hide and reset animations for all pages
+  // Hide all sections
   const pages = document.querySelectorAll('.page');
-  pages.forEach(page => {
-    page.classList.add('hidden');
-    page.classList.remove('animate-in'); // Reset animation
-  });
+  pages.forEach(page => page.classList.add('hidden'));
 
-  // Show selected section with entrance animation
+  // Show selected section
   const selectedPage = document.getElementById(sectionId);
   if (selectedPage) {
     selectedPage.classList.remove('hidden');
-    // Rapidly re-add the class to trigger the CSS animation
-    setTimeout(() => {
-      selectedPage.classList.add('animate-in');
-    }, 10);
   }
 
-  // Update navbar active state
+  // Update navbar
   const navLinks = document.querySelectorAll('.nav-link');
   navLinks.forEach(link => link.classList.remove('active'));
-  
-  // Find link by sectionId in onclick or showAdminPanel for admin
-  if (sectionId === 'adminPanel') {
-     document.getElementById('navAdminPanel')?.classList.add('active');
-  } else {
-    document.querySelector(`[onclick*="'${sectionId}'"]`)?.classList.add('active');
+
+  // Find the link by its ID (based on convention nav-sectionId)
+  const activeLink = document.getElementById(`nav-${sectionId}`);
+  if (activeLink) {
+    activeLink.classList.add('active');
   }
 
-  // Reload specific data
-  if (sectionId === 'buy') loadMarketProducts();
-  if (sectionId === 'adminPanel') loadAdminProducts();
-  if (sectionId === 'profile') populateProfileData();
+  // Update greeting or specialized UI
+  if (sectionId === 'home') {
+    updateUserGreeting();
+    if (window.currentUserType) applyRoleBasedUI(window.currentUserType);
+  }
+
+  // Initialize dashboard charts when dashboard tab is opened
+  if (sectionId === 'dashboard') {
+    setTimeout(initDashboardCharts, 100);
+  }
 
   // Scroll to top
   window.scrollTo(0, 0);
+}
+
+// ==================== DASHBOARD CHARTS ====================
+let _chartsInitialized = false;
+function initDashboardCharts() {
+  if (typeof Chart === 'undefined') return;
+
+  // --- ENHANCED SELL FORM LOGIC ---
+function goToSellStep(step) {
+    // Hide all steps
+    document.getElementById('sellStep1').classList.add('hidden');
+    document.getElementById('sellStep2').classList.add('hidden');
+    document.getElementById('sellStep3').classList.add('hidden');
+    
+    // Deactivate all step indicators
+    document.querySelectorAll('.form-stepper .step').forEach(s => s.classList.remove('active'));
+    
+    // Show target step
+    document.getElementById(`sellStep${step}`).classList.remove('hidden');
+    document.getElementById(`step${step}`).classList.add('active');
+    
+    // Animate the form container
+    const form = document.querySelector('.sell-form');
+    form.classList.add('animate-scale-in');
+    setTimeout(() => form.classList.remove('animate-scale-in'), 600);
+}
+
+function previewEnhancedImages(event) {
+    const container = document.getElementById('enhancedPreviewContainer');
+    container.innerHTML = '';
+    const files = event.target.files;
+    
+    if (files.length > 5) {
+        alert("Maximum 5 images allowed");
+        event.target.value = '';
+        return;
+    }
+
+    Array.from(files).forEach(file => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const div = document.createElement('div');
+            div.className = 'preview-item animate-scale-in';
+            div.innerHTML = `<img src="${e.target.result}" style="width: 80px; height: 80px; object-fit: cover; border-radius: 8px; border: 2px solid #10b981;">`;
+            container.appendChild(div);
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function submitEnhancedSellForm(event) {
+    event.preventDefault();
+    if (!currentUser) {
+        showAuthModal();
+        return;
+    }
+
+    const btn = event.target.querySelector('button[type="submit"]');
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '⌛ Listing Crop...';
+    btn.disabled = true;
+
+    try {
+        const productData = {
+            name: document.getElementById('productName').value,
+            category: document.getElementById('productCategory').value,
+            harvestDate: document.getElementById('harvestDate').value,
+            description: document.getElementById('productDescription').value,
+            price: parseFloat(document.getElementById('productPrice').value),
+            unit: document.getElementById('productUnit').value,
+            quantity: parseFloat(document.getElementById('productQuantity').value),
+            grade: document.getElementById('productGrade').value,
+            location: currentUser.location || 'Unknown',
+            farmerId: currentUser.uid,
+            farmerName: currentUser.displayName || 'Anonymous Farmer',
+            approved: false, // Admin needs to approve
+            createdAt: new Date()
+        };
+
+        // In a real app, we'd upload images to Firebase Storage or similar
+        // For MVP, we'll store the object in MongoDB
+        const response = await fetch(`${API_BASE_URL}/api/products`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(productData)
+        });
+
+        if (response.ok) {
+            Swal.fire({
+                title: 'Listing Successful!',
+                text: 'Your crop has been listed and is pending admin approval.',
+                icon: 'success',
+                confirmButtonColor: '#10b981'
+            });
+            event.target.reset();
+            goToSellStep(1);
+            showSection('home');
+        } else {
+            throw new Error('Failed to list product');
+        }
+    } catch (error) {
+        console.error('Error listing product:', error);
+        Swal.fire('Error', 'Could not list product. Please try again.', 'error');
+    } finally {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
+    }
+}
+  const revenueCtx = document.getElementById('revenueChart');
+  if (revenueCtx && !revenueCtx._chartInstance) {
+    revenueCtx._chartInstance = new Chart(revenueCtx, {
+      type: 'line',
+      data: {
+        labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+        datasets: [{
+          label: 'Revenue (₹)',
+          data: [18000, 22000, 19500, 25000, 31000, 28500, 34000, 30000, 27000, 38000, 42000, 45000],
+          fill: true,
+          backgroundColor: 'rgba(46,125,50,0.10)',
+          borderColor: '#2e7d32',
+          borderWidth: 2.5,
+          pointBackgroundColor: '#2e7d32',
+          pointRadius: 4,
+          tension: 0.4
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: ctx => ` ₹${ctx.parsed.y.toLocaleString('en-IN')}`
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: false,
+            ticks: {
+              callback: v => '₹' + (v / 1000).toFixed(0) + 'k'
+            },
+            grid: { color: 'rgba(0,0,0,0.05)' }
+          },
+          x: { grid: { display: false } }
+        }
+      }
+    });
+  }
+
+  // --- Doughnut Chart: Category Breakdown ---
+  const categoryCtx = document.getElementById('categoryChart');
+  if (categoryCtx && !categoryCtx._chartInstance) {
+    categoryCtx._chartInstance = new Chart(categoryCtx, {
+      type: 'doughnut',
+      data: {
+        labels: ['Seeds', 'Fertilizers', 'Equipment', 'Livestock Feed', 'Others'],
+        datasets: [{
+          data: [32, 25, 18, 15, 10],
+          backgroundColor: ['#2e7d32', '#66bb6a', '#a5d6a7', '#ffb300', '#e57373'],
+          borderWidth: 2,
+          borderColor: '#fff'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { font: { size: 11 }, padding: 12, boxWidth: 12 }
+          },
+          tooltip: {
+            callbacks: {
+              label: ctx => ` ${ctx.label}: ${ctx.parsed}%`
+            }
+          }
+        },
+        cutout: '60%'
+      }
+    });
+  }
+
+  // --- Bar Chart: Regional Orders ---
+  const regionCtx = document.getElementById('regionChart');
+  if (regionCtx && !regionCtx._chartInstance) {
+    regionCtx._chartInstance = new Chart(regionCtx, {
+      type: 'bar',
+      data: {
+        labels: ['Chennai', 'Coimbatore', 'Madurai', 'Salem', 'Trichy', 'Vellore'],
+        datasets: [{
+          label: 'Orders',
+          data: [85, 62, 48, 73, 55, 41],
+          backgroundColor: [
+            'rgba(46,125,50,0.75)',
+            'rgba(102,187,106,0.75)',
+            'rgba(165,214,167,0.75)',
+            'rgba(255,179,0,0.75)',
+            'rgba(229,115,115,0.75)',
+            'rgba(120,144,156,0.75)'
+          ],
+          borderRadius: 6,
+          borderSkipped: false
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            ticks: { stepSize: 20 },
+            grid: { color: 'rgba(0,0,0,0.05)' }
+          },
+          x: { grid: { display: false } }
+        }
+      }
+    });
+  }
 }
 
 // ==================== HEADER FUNCTIONS ====================
@@ -621,48 +567,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 function toggleLoginModal() {
   const modal = document.getElementById('loginModal');
-  if (modal) modal.classList.toggle('hidden');
-}
-
-async function handleGoogleLogin() {
-  try {
-    if (typeof showNotification === 'function') {
-      showNotification('🪐 Signing in with Google...');
-    } else {
-      console.log('Signing in with Google...');
-    }
-
-    const user = await window.loginWithGoogle(window.currentUserType || 'buyer');
-
-    if (user) {
-      if (typeof showNotification === 'function') {
-        showNotification(`🎉 Welcome, ${user.displayName}!`);
-      }
-      
-      // Send greeting email for new users or everyone login
-      sendBackendEmail(user.email, 'Welcome back to FarmerHub! 🌾', `<h3>Hello ${user.displayName},</h3><p>We are glad to see you back on FarmerHub! Your current role is <strong>${window.currentUserType}</strong>.</p><p>Check out the latest crop prices and marketplace items today.</p>`);
-      
-      toggleLoginModal();
-      
-      // Auto-switch to their dashboard/market based on role
-      // window.currentUserType is set inside loginWithGoogle (firebase-config.js)
-      const targetSection = window.currentUserType === 'farmer' ? 'dashboard' : 'buy';
-      if (typeof showSection === 'function') {
-        showSection(targetSection);
-      }
-    }
-  } catch (err) {
-    console.error('Google Login handler error:', err);
-    if (err.code === 'auth/popup-closed-by-user') {
-      console.log('Login popup closed by user');
-    } else {
-      if (typeof showNotification === 'function') {
-        showNotification('❌ Google Login failed: ' + err.message);
-      } else {
-        alert('Google Login failed: ' + err.message);
-      }
-    }
-  }
+  modal.classList.toggle('hidden');
 }
 
 function toggleCart() {
@@ -673,9 +578,10 @@ function toggleCart() {
   }
 }
 
-// open WhatsApp chat or app
+// open WhatsApp chat or app (replace number with real contact if needed)
 function openWhatsApp() {
-  const phone = '919019944302'; // Updated to 9019944302
+  // using India country code +91
+  const phone = '919019944302'; // target number as requested
   const url = `https://wa.me/${phone}`;
   window.open(url, '_blank');
 }
@@ -697,20 +603,34 @@ function handleLogin(event) {
 // ==================== NEW LOGIN FUNCTIONS ====================
 
 function setUserType(type) {
-  currentUserType = type;
+  window.currentUserType = type;
   document.querySelectorAll('.user-type-btn').forEach(btn => {
     btn.classList.remove('active');
     if (btn.dataset.type === type) btn.classList.add('active');
   });
 }
 
+function showLoginTab() {
+  document.getElementById('loginTabBtn').classList.add('active');
+  document.getElementById('signupTabBtn').classList.remove('active');
+  document.getElementById('loginFormTab').classList.remove('hidden');
+  document.getElementById('signupFormTab').classList.add('hidden');
+}
+
+function showSignupTab() {
+  document.getElementById('signupTabBtn').classList.add('active');
+  document.getElementById('loginTabBtn').classList.remove('active');
+  document.getElementById('signupFormTab').classList.remove('hidden');
+  document.getElementById('loginFormTab').classList.add('hidden');
+}
+
 function togglePasswordVisibility(fieldId, eyeId) {
-  // Handle backward compatibility - if no fieldId provided, use default
-  if (!fieldId) fieldId = 'loginPassword';
-  if (!eyeId) eyeId = 'eyeIcon';
+  if (!fieldId || !eyeId) return;
 
   const pwd = document.getElementById(fieldId);
   const eye = document.getElementById(eyeId);
+  if (!pwd || !eye) return;
+
   if (pwd.type === 'password') {
     pwd.type = 'text';
     eye.textContent = '🙈';
@@ -721,211 +641,135 @@ function togglePasswordVisibility(fieldId, eyeId) {
 }
 
 function validateLoginForm() {
-  const username = document.getElementById('loginEmail').value.trim();
-  const phone = document.getElementById('loginPhone').value.trim();
+  const email = document.getElementById('loginEmail').value.trim();
   const password = document.getElementById('loginPassword').value;
   let isValid = true;
 
-  // Clear error messages
   document.getElementById('emailError').textContent = '';
-  document.getElementById('phoneError').textContent = '';
   document.getElementById('passwordError').textContent = '';
 
-  // Username validation
-  if (!username) {
-    document.getElementById('emailError').textContent = '❌ Username is required';
+  if (!email) {
+    document.getElementById('emailError').textContent = 'Email is required';
     isValid = false;
-  } else if (username.length < 3) {
-    document.getElementById('emailError').textContent = '❌ Username must be at least 3 characters';
-    isValid = false;
-  }
-
-  // Phone validation
-  const phoneRegex = /^[0-9]{10}$/;
-  if (!phone) {
-    document.getElementById('phoneError').textContent = '❌ Phone number is required';
-    isValid = false;
-  } else if (!phoneRegex.test(phone)) {
-    document.getElementById('phoneError').textContent = '❌ Invalid phone number (10 digits required)';
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    document.getElementById('emailError').textContent = 'Enter a valid email address';
     isValid = false;
   }
 
-  // Password validation
   if (!password) {
-    document.getElementById('passwordError').textContent = '❌ Password is required';
-    isValid = false;
-  } else if (password.length < 6) {
-    document.getElementById('passwordError').textContent = '❌ Password must be at least 6 characters';
+    document.getElementById('passwordError').textContent = 'Password is required';
     isValid = false;
   }
-
+  if (password.length < 6) {
+    document.getElementById('passwordError').textContent = 'Password must be at least 6 characters';
+    isValid = false;
+  }
   return isValid;
 }
-
-async function handleLoginFormSubmit(event) {
+function handleLoginFormSubmit(event) {
   event.preventDefault();
+  if (!validateLoginForm()) return;
 
-  const email = document.getElementById('loginEmail').value.trim();
-  const password = document.getElementById('loginPassword').value;
-  const remember = document.getElementById('rememberMe').checked;
-
-  showNotification('🔄 Authenticating with Firebase...');
-
-  try {
-    const userCredential = await window.firebaseAuth.signInWithEmailAndPassword(email, password);
-    const user = userCredential.user;
-
-    isLoggedIn = true;
-    currentUser = user.displayName || user.email.split('@')[0];
-    currentUserPhone = localStorage.getItem('currentUserPhone') || '9876543210';
-
-    // Save state
-    localStorage.setItem('isLoggedIn', 'true');
-    localStorage.setItem('currentUser', currentUser);
-    localStorage.setItem('currentUserType', localStorage.getItem('currentUserType') || currentUserType);
-
-    showNotification(`✅ Login successful! Welcome ${currentUser}`);
-    
-    updateLoginButton();
-    updateUserGreeting();
-    toggleLoginModal();
-    
-    // Welcome back!
-
-    setTimeout(() => {
-      location.reload();
-    }, 2000);
-  } catch (error) {
-    console.error('Login Error:', error);
-    showNotification(`❌ Login Failed: ${error.message}`);
-    document.getElementById('emailError').textContent = 'Invalid email or password';
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    showNotification('Firebase is not initialized.');
+    return;
   }
+
+  const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+  const password = document.getElementById('loginPassword').value;
+
+  const doAuth = async () => {
+    try {
+      showNotification('🔐 Logging in...');
+      const userCredential = await auth.signInWithEmailAndPassword(email, password);
+      const user = userCredential.user;
+
+      // onAuthStateChanged in firebase-config.js will handle the role fetching and UI updates
+      toggleLoginModal();
+    } catch (error) {
+      console.error('Login error:', error);
+      if (error.code === 'auth/user-not-found') {
+        showNotification('❌ Email not found. Create an account first.');
+      } else if (error.code === 'auth/wrong-password') {
+        showNotification('❌ Incorrect password.');
+      } else {
+        showNotification(error.message || '❌ Login failed');
+      }
+    }
+  };
+
+  doAuth();
 }
 
-// Ensure loginWithGoogle is globally available
-window.loginWithGoogle = async function () {
-  const provider = new firebase.auth.GoogleAuthProvider();
+async function handleGoogleLogin() {
   try {
-    const result = await window.firebaseAuth.signInWithPopup(provider);
-    return result.user;
-  } catch (error) {
-    console.error('Google Auth Error:', error);
-    throw error;
-  }
-};
-
-// ==================== GOOGLE SIGN-IN ====================
-async function handleGoogleSignIn() {
-  try {
-    showNotification('🔄 Connecting to Google...');
-    
-    // Detect role from either Login or Registration modal
-    let selectedRole = 'buyer'; // default
-    
-    const loginModal = document.getElementById('loginModal');
-    const registerSection = document.getElementById('register');
-    
-    if (loginModal && !loginModal.classList.contains('hidden')) {
-      selectedRole = currentUserType || 'farmer'; 
-    } else if (registerSection && !registerSection.classList.contains('hidden')) {
-      const regRoleSelect = document.getElementById('regRole');
-      if (regRoleSelect) selectedRole = regRoleSelect.value || 'buyer';
-    }
-
-    const user = await window.loginWithGoogle();
+    showNotification('🪐 Signing in with Google...');
+    const user = await window.loginWithGoogle(window.currentUserType || 'buyer');
 
     if (user) {
-      isLoggedIn = true;
-      currentUser = user.displayName || user.email.split('@')[0];
-      currentUserPhone = user.phoneNumber || 'Not provided';
-
-      // Persist state
-      localStorage.setItem('isLoggedIn', 'true');
-      localStorage.setItem('currentUser', currentUser);
-      localStorage.setItem('currentUserType', selectedRole);
+      showNotification(`🎉 Welcome, ${user.displayName}!`);
       
-      // Save minimal user data for ID card if role is farmer
-      if (selectedRole === 'farmer') {
-        const userData = {
-          name: currentUser,
-          role: selectedRole,
-          village: 'Verified via Google',
-          state: 'Karnataka',
-          phone: currentUserPhone
-        };
-        localStorage.setItem('userData', JSON.stringify(userData));
-        localStorage.setItem('farmerBadgeId', 'FH-G' + Math.floor(100000 + Math.random() * 900000));
+      // Send greeting email
+      if (typeof sendBackendEmail === 'function') {
+        sendBackendEmail(user.email, 'Welcome back to FarmerHub! 🌾', `<h3>Hello ${user.displayName},</h3><p>We are glad to see you back on FarmerHub!</p><p>Check out the latest crop prices and marketplace items today.</p>`);
       }
+      
+      toggleLoginModal();
 
-      showNotification(`✅ Welcome, ${currentUser}! Logged in as ${selectedRole}`);
-      
-      // Update UI components
-      updateLoginButton();
-      updateUserGreeting();
-      
-      // Close modal if open
-      const loginModal = document.getElementById('loginModal');
-      if (loginModal) loginModal.classList.add('hidden');
-      
-      // Go home
-      showSection('home');
-
-      // Final refresh to ensure all sections adjust to login state
-      setTimeout(() => {
-        location.reload();
-      }, 1500);
+      // Auto-switch to their dashboard/market based on role
+      // Note: window.currentUserType is set inside loginWithGoogle
+      const targetSection = window.currentUserType === 'farmer' ? 'dashboard' : 'buy';
+      showSection(targetSection);
     }
   } catch (error) {
-    console.error('Google Sign-In Error:', error);
-    showNotification('❌ Google Sign-In failed or was cancelled.');
+    console.error('Google Login handler error:', error);
+    if (error.code === 'auth/popup-closed-by-user') {
+      showNotification('ℹ️ Login popup was closed.');
+    } else if (error.code === 'auth/operation-not-allowed') {
+      showNotification('❌ Google Login is not enabled in Firebase Console.');
+    } else {
+      showNotification(error.message || '❌ Google Login failed');
+    }
   }
 }
 
-
 function sendSMSNotification(phone, userName) {
-  // SMS notifications require a backend server (node server.js).
-  // On the live Firebase Hosting site, the backend is not available,
-  // so we silently skip the SMS to avoid showing errors to the user.
-  console.log(`[SMS] Would send welcome SMS to ${phone} for ${userName} (backend not available on hosted site).`);
-}
+  showNotification(`📱 Sending welcome message to ${phone}...`);
 
+  const message = `Welcome to FarmerHub, ${userName}! You have successfully logged in. Your account is active. Happy farming!`;
+
+  // Send to real backend
+  fetch('http://localhost:3000/send-sms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      phone: phone,
+      message: message,
+      userName: userName
+    })
+  })
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        showNotification(`📨 Welcome message sent to ${phone}! Check your phone.`);
+        console.log('✅ SMS Sent:', data.messageSid);
+      } else {
+        showNotification(`⚠️ SMS Failed: ${data.error}`);
+        console.error('❌ SMS Error:', data.error);
+      }
+    })
+    .catch(err => {
+      console.error('API Error:', err);
+      showNotification(`⚠️ Server not running. Make sure to start: node server.js`);
+    });
+}
 
 function updateLoginButton() {
   const btn = document.getElementById('loginBtn');
   if (isLoggedIn && btn) {
     btn.innerHTML = `👤 ${currentUser} <span style="font-size:12px;">🔴</span>`;
     btn.onclick = toggleLoginOrShowProfile;
-  } else if (btn) {
-    btn.innerHTML = '👤 Login';
-    btn.onclick = toggleLoginModal;
-  }
-
-  // Role-based navigation visibility
-  const userRole = currentUserType || 'guest';
-  
-  // Define which links are visible to which roles
-  const permissions = {
-    guest: ['navHome', 'navPrices', 'navDisease', 'navWeather'],
-    buyer: ['navHome', 'navBuy', 'navPrices', 'navDisease', 'navWeather', 'navFarmers', 'navInsurance', 'navLoans', 'navSupport', 'navCommunity', 'navProfile'],
-    farmer: ['navHome', 'navBuy', 'navSell', 'navPrices', 'navDisease', 'navWeather', 'navFarmers', 'navDashboard', 'navInsurance', 'navLoans', 'navSupport', 'navCommunity', 'navProfile'],
-    admin: ['navHome', 'navBuy', 'navSell', 'navPrices', 'navDisease', 'navWeather', 'navFarmers', 'navDashboard', 'navInsurance', 'navLoans', 'navSupport', 'navCommunity', 'navAdminPanel', 'navProfile']
-  };
-
-  const allowedLinks = permissions[userRole === 'admin' ? 'admin' : (isLoggedIn ? userRole : 'guest')];
-
-  // Hide all first
-  document.querySelectorAll('.nav-link').forEach(link => {
-    if (allowedLinks.includes(link.id)) {
-      link.style.display = 'inline-block';
-    } else {
-      link.style.display = 'none';
-    }
-  });
-
-  // Special handling for admin nav which might be persistent if not careful
-  const adminNav = document.getElementById('navAdminPanel');
-  if (adminNav) {
-    adminNav.style.display = (userRole === 'admin') ? 'inline-block' : 'none';
   }
 }
 
@@ -956,84 +800,25 @@ function toggleLoginOrShowProfile() {
   if (!isLoggedIn) {
     toggleLoginModal();
   } else {
-    showSection('profile');
+    showUserProfile();
   }
-}
-
-function populateProfileData() {
-  if (!isLoggedIn) return;
-
-  const userData = JSON.parse(localStorage.getItem('userData') || '{}');
-  const userRole = currentUserType || 'User';
-
-  // Fill in the details
-  document.getElementById('displayProfileName').textContent = currentUser;
-  document.getElementById('displayProfileRole').textContent = userRole.toUpperCase();
-  document.getElementById('detName').textContent = currentUser;
-  document.getElementById('detPhone').textContent = currentUserPhone || userData.phone || 'N/A';
-  document.getElementById('detEmail').textContent = window.firebaseAuth.currentUser?.email || 'Logged in via Firebase';
-  document.getElementById('detState').textContent = userData.state || 'Karnataka';
-  document.getElementById('detVillage').textContent = userData.village || 'Region Not Set';
-
-  // Set avatar emoji based on role
-  let emoji = '👤';
-  if (userRole === 'farmer') emoji = '👨‍🌾';
-  if (userRole === 'buyer') emoji = '🛒';
-  if (userRole === 'admin') emoji = '⚙️';
-  document.getElementById('profileAvatarBig').textContent = emoji;
 }
 
 function showUserProfile() {
   const modal = document.createElement('div');
   modal.className = 'farmer-modal';
-  modal.id = 'profileModal';
-  
-  // Try to get detailed user data from localStorage
-  const userData = JSON.parse(localStorage.getItem('userData') || '{}');
-  const role = currentUserType || 'User';
-  const roleEmoji = role === 'farmer' ? '👨‍🌾' : (role === 'buyer' ? '🛒' : '⚙️');
-
   modal.innerHTML = `
-    <div class="modal-box glass-effect" style="max-width: 400px; padding: 25px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.2); backdrop-filter: blur(10px);">
-      <button class="close-btn" onclick="this.closest('.farmer-modal').remove()" style="top: 15px; right: 15px; font-size: 1.2rem;">✕</button>
-      
-      <div style="text-align: center; margin-bottom: 20px;">
-        <div style="font-size: 3.5rem; margin-bottom: 10px;">${roleEmoji}</div>
-        <h2 style="margin: 0; color: #1b5e20;">${currentUser}</h2>
-        <span style="background: rgba(46, 125, 50, 0.1); color: #2e7d32; padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: bold; border: 1px solid rgba(46, 125, 50, 0.2); display: inline-block; margin-top: 8px;">
-          ${role.toUpperCase()}
-        </span>
-      </div>
-
-      <div class="profile-details" style="background: rgba(255,255,255,0.5); border-radius: 12px; padding: 15px; margin-bottom: 20px;">
-        <div style="display: flex; justify-content: space-between; margin-bottom: 10px; border-bottom: 1px solid rgba(0,0,0,0.05); padding-bottom: 5px;">
-          <span style="color: #666;">📧 Email</span>
-          <span style="font-weight: 600;">${window.firebaseAuth.currentUser?.email || 'N/A'}</span>
-        </div>
-        <div style="display: flex; justify-content: space-between; margin-bottom: 10px; border-bottom: 1px solid rgba(0,0,0,0.05); padding-bottom: 5px;">
-          <span style="color: #666;">📱 Phone</span>
-          <span style="font-weight: 600;">${currentUserPhone || userData.phone || '9876543210'}</span>
-        </div>
-        <div style="display: flex; justify-content: space-between; margin-bottom: 10px; border-bottom: 1px solid rgba(0,0,0,0.05); padding-bottom: 5px;">
-          <span style="color: #666;">📍 Location</span>
-          <span style="font-weight: 600;">${userData.village || 'Karnataka'}, ${userData.state || 'India'}</span>
-        </div>
-        <div style="display: flex; justify-content: space-between;">
-          <span style="color: #666;">🗓️ Joined</span>
-          <span style="font-weight: 600;">March 2026</span>
-        </div>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-        <button class="btn btn-primary" style="background: #1565c0; border: none; padding: 10px;" onclick="showNotification('🔒 Settings coming soon!')">
-          ⚙️ Settings
-        </button>
-        <button class="btn btn-primary" style="background: #2e7d32; border: none; padding: 10px;" onclick="toggleIdCardModal(); document.getElementById('profileModal').remove();">
-          🆔 ID Card
-        </button>
-        <button class="btn btn-secondary" style="grid-column: 1 / -1; padding: 10px; border-radius: 8px;" onclick="handleLogout()">
-          🏃 Logout
-        </button>
+    <div class="modal-box">
+      <button class="close-btn" onclick="this.closest('.farmer-modal').remove()">✕</button>
+      <h2>👤 My Profile</h2>
+      <p><strong>Name:</strong> ${currentUser}</p>
+      <p><strong>Phone:</strong> ${currentUserPhone || 'N/A'}</p>
+      <p><strong>Type:</strong> ${currentUserType ? currentUserType.charAt(0).toUpperCase() + currentUserType.slice(1) : 'User'}</p>
+      <p><strong>Status:</strong> 🟪 Logged In</p>
+      <hr />
+      <div style="display:flex; gap:10px; margin-top:15px;">
+        <button class="btn btn-primary" onclick="showNotification('🔒 Settings coming soon!')">Settings</button>
+        <button class="btn btn-secondary" onclick="handleLogout()">Logout</button>
       </div>
     </div>
   `;
@@ -1041,214 +826,272 @@ function showUserProfile() {
 }
 
 function handleLogout() {
-  isLoggedIn = false;
-  currentUser = null;
-  currentUserPhone = null;
-  currentUserType = null;
-
-  // Clear localStorage
-  localStorage.removeItem('isLoggedIn');
-  localStorage.removeItem('currentUser');
-  localStorage.removeItem('currentUserPhone');
-  localStorage.removeItem('currentUserType');
-
-  // Reset header button
-  const btn = document.getElementById('loginBtn');
-  if (btn) {
-    btn.innerHTML = `👤 Login`;
-    btn.onclick = toggleLoginModal;
-  }
-
-  // Hide user greeting
-  const greetingSection = document.getElementById('userGreeting');
-  if (greetingSection) {
-    greetingSection.classList.add('hidden');
-  }
-
-  showNotification(`🚪 Logged out successfully!`);
-  document.querySelectorAll('.farmer-modal').forEach(m => m.remove());
-  location.reload();
+  const auth = getFirebaseAuth();
+  const doLogout = auth ? auth.signOut() : Promise.resolve();
+  doLogout
+    .catch(err => {
+      console.error('Logout error:', err);
+      showNotification(err.message || 'Logout failed');
+    })
+    .finally(() => {
+      isLoggedIn = false;
+      currentUser = null;
+      currentUserPhone = null;
+      currentUserType = null;
+      const btn = document.getElementById('loginBtn');
+      if (btn) {
+        btn.innerHTML = 'Login';
+        btn.onclick = toggleLoginModal;
+      }
+      const greetingSection = document.getElementById('userGreeting');
+      if (greetingSection) {
+        greetingSection.classList.add('hidden');
+      }
+      showNotification('Logged out successfully!');
+      document.querySelectorAll('.farmer-modal').forEach(m => m.remove());
+    });
+}
+function openForgotPasswordModal() {
+  toggleLoginModal();
+  document.getElementById('forgotPasswordModal').classList.remove('hidden');
+  document.getElementById('forgotStep1').classList.remove('hidden');
+  document.getElementById('forgotStep2').classList.add('hidden');
+  document.getElementById('forgotEmail').value = '';
+  document.getElementById('forgotEmailError').textContent = '';
 }
 
-function handleForgotPassword() {
-  if (!isLoggedIn) {
-    showNotification('❌ You must be logged in to reset password');
+function handleForgotPasswordEmail(event) {
+  event.preventDefault();
+  const email = document.getElementById('forgotEmail').value.trim().toLowerCase();
+  const emailError = document.getElementById('forgotEmailError');
+  emailError.textContent = '';
+
+  if (!email) {
+    emailError.textContent = 'Email is required';
     return;
   }
 
-  // Hide login modal and show forgot password modal
-  toggleLoginModal();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    emailError.textContent = 'Enter a valid email address';
+    return;
+  }
 
-  // Populate username in forgot password form
-  document.getElementById('resetUsername').value = currentUser;
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    showNotification('Firebase is not initialized.');
+    return;
+  }
 
-  // Clear error messages
-  document.getElementById('newPasswordError').textContent = '';
-  document.getElementById('confirmPasswordError').textContent = '';
-
-  // Clear password fields
-  document.getElementById('resetNewPassword').value = '';
-  document.getElementById('resetConfirmPassword').value = '';
-
-  // Show forgot password modal
-  const modal = document.getElementById('forgotPasswordModal');
-  modal.classList.remove('hidden');
+  auth.sendPasswordResetEmail(email)
+    .then(() => {
+      showNotification(`✅ Password reset email sent to ${email}`);
+      document.getElementById('forgotStep1').classList.add('hidden');
+      document.getElementById('forgotStep2').classList.remove('hidden');
+    })
+    .catch(err => {
+      console.error('Password reset error:', err);
+      if (err.code === 'auth/user-not-found') {
+        emailError.textContent = 'Email not found in our system';
+      } else {
+        showNotification(err.message || 'Could not send reset email');
+      }
+    });
 }
-
 function handleResetPassword(event) {
   event.preventDefault();
-
   const newPassword = document.getElementById('resetNewPassword').value;
   const confirmPassword = document.getElementById('resetConfirmPassword').value;
-
-  // Clear error messages
   document.getElementById('newPasswordError').textContent = '';
   document.getElementById('confirmPasswordError').textContent = '';
-
   let isValid = true;
-
-  // Validate new password
   if (!newPassword) {
-    document.getElementById('newPasswordError').textContent = '❌ New password is required';
+    document.getElementById('newPasswordError').textContent = 'New password is required';
     isValid = false;
   } else if (newPassword.length < 6) {
-    document.getElementById('newPasswordError').textContent = '❌ Password must be at least 6 characters';
+    document.getElementById('newPasswordError').textContent = 'Password must be at least 6 characters';
     isValid = false;
   }
-
-  // Validate confirm password
   if (!confirmPassword) {
-    document.getElementById('confirmPasswordError').textContent = '❌ Please confirm your password';
+    document.getElementById('confirmPasswordError').textContent = 'Please confirm your password';
     isValid = false;
   } else if (newPassword !== confirmPassword) {
-    document.getElementById('confirmPasswordError').textContent = '❌ Passwords do not match';
+    document.getElementById('confirmPasswordError').textContent = 'Passwords do not match';
     isValid = false;
   }
-
   if (!isValid) return;
-
-  // Password reset successful
-  showNotification(`✅ Password reset successful for ${currentUser}!`);
-
-  // Close modal and redirect to login
-  closeForgotPasswordModal();
-  setTimeout(() => {
-    location.reload();
-  }, 1500);
+  const auth = getFirebaseAuth();
+  if (!auth || !auth.currentUser) {
+    showNotification('Please login again before changing password.');
+    return;
+  }
+  auth.currentUser.updatePassword(newPassword)
+    .then(() => {
+      showNotification('Password updated successfully.');
+      closeForgotPasswordModal();
+    })
+    .catch(err => {
+      console.error('Update password error:', err);
+      showNotification(err.message || 'Password update failed');
+    });
 }
 
 function closeForgotPasswordModal() {
   const modal = document.getElementById('forgotPasswordModal');
   modal.classList.add('hidden');
+  // Reset form
+  document.getElementById('forgotEmail').value = '';
+  document.getElementById('resetNewPassword').value = '';
+  document.getElementById('resetConfirmPassword').value = '';
+  document.getElementById('forgotStep1').classList.remove('hidden');
+  document.getElementById('forgotStep2').classList.add('hidden');
+  clearAllErrors();
 }
 
-function handleCreateAccount() {
-  toggleLoginModal();
-  showSection('register');
+function clearAllErrors() {
+  const errorElements = document.querySelectorAll('.error-msg');
+  errorElements.forEach(el => el.textContent = '');
 }
 
-function closeRegistrationModal() {
-  showSection('home');
-}
+function validateSignupForm() {
+  const name = document.getElementById('signupName').value.trim();
+  const email = document.getElementById('signupEmail').value.trim().toLowerCase();
+  const phone = document.getElementById('signupPhone').value.trim();
+  const password = document.getElementById('signupPassword').value;
+  const confirmPassword = document.getElementById('signupConfirmPassword').value;
+  const agreeTerms = document.getElementById('agreeTerms').checked;
 
-function toggleFarmerFields() {
-  const role = document.getElementById('regRole').value;
-  const fields = document.getElementById('farmerFields');
-  if (fields) fields.style.display = role === 'farmer' ? 'block' : 'none';
-}
+  let isValid = true;
+  document.getElementById('nameError').textContent = '';
+  document.getElementById('signupEmailError').textContent = '';
+  document.getElementById('signupPhoneError').textContent = '';
+  document.getElementById('signupPasswordError').textContent = '';
+  document.getElementById('signupConfirmError').textContent = '';
 
-async function handleRegistrationSubmit(event) {
-  event.preventDefault();
-
-  const name = document.getElementById('regName').value.trim();
-  const phone = document.getElementById('regPhone').value.trim();
-  const email = document.getElementById('regEmail').value.trim();
-  const password = document.getElementById('regPassword').value;
-  const role = document.getElementById('regRole').value;
-  const state = document.getElementById('regState').value;
-  const village = document.getElementById('regVillage')?.value || '';
-  const land = document.getElementById('regLand')?.value || '';
-
-  showNotification('🚀 Creating account on Firebase...');
-
-  try {
-    const userCredential = await window.firebaseAuth.createUserWithEmailAndPassword(email, password);
-    const user = userCredential.user;
-    
-    // Update profile with name
-    await user.updateProfile({ displayName: name });
-
-    isLoggedIn = true;
-    currentUser = name;
-    currentUserType = role;
-    currentUserPhone = phone;
-
-    localStorage.setItem('isLoggedIn', 'true');
-    localStorage.setItem('currentUser', name);
-    localStorage.setItem('currentUserType', role);
-    localStorage.setItem('currentUserPhone', phone);
-    
-    // Save details
-    const userData = { name, phone, email, role, state, village, land };
-    localStorage.setItem('userData', JSON.stringify(userData));
-
-    showNotification(`✅ Account created successfully! Welcome ${name}!`);
-    showSection('home');
-
-    setTimeout(() => {
-      location.reload();
-    }, 4000);
-  } catch (error) {
-    console.error('Registration Error:', error);
-    showNotification(`❌ Registration Failed: ${error.message}`);
+  if (!name) {
+    document.getElementById('nameError').textContent = 'Name is required';
+    isValid = false;
   }
+
+  if (!email) {
+    document.getElementById('signupEmailError').textContent = 'Email is required';
+    isValid = false;
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    document.getElementById('signupEmailError').textContent = 'Enter a valid email address';
+    isValid = false;
+  }
+
+  const phoneRegex = /^[0-9]{10}$/;
+  if (!phone) {
+    document.getElementById('signupPhoneError').textContent = 'Phone number is required';
+    isValid = false;
+  } else if (!phoneRegex.test(phone)) {
+    document.getElementById('signupPhoneError').textContent = 'Invalid 10-digit phone number';
+    isValid = false;
+  }
+
+  if (password.length < 6) {
+    document.getElementById('signupPasswordError').textContent = 'Password min 6 characters';
+    isValid = false;
+  }
+
+  if (password !== confirmPassword) {
+    document.getElementById('signupConfirmError').textContent = 'Passwords do not match';
+    isValid = false;
+  }
+
+  if (!agreeTerms) {
+    showNotification('Please agree to the terms and conditions');
+    isValid = false;
+  }
+
+  return isValid;
 }
 
-// Product Image Preview Logic
-let selectedProductImages = [];
+function handleSignupFormSubmit(event) {
+  event.preventDefault();
+  if (!validateSignupForm()) return;
 
-function previewProductImages(event) {
-  const container = document.getElementById('imagePreviewContainer');
-  const files = Array.from(event.target.files);
-  
-  files.forEach(file => {
-    if (selectedProductImages.length >= 5) return;
-    
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const div = document.createElement('div');
-      div.className = 'preview-item';
-      div.innerHTML = `
-        <img src="${e.target.result}" alt="Preview">
-        <button type="button" class="preview-remove" onclick="removePreviewImage(this, '${file.name}')">✕</button>
-      `;
-      container.appendChild(div);
-      selectedProductImages.push(file);
-    };
-    reader.readAsDataURL(file);
-  });
-}
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    showNotification('Firebase is not initialized.');
+    return;
+  }
 
-function removePreviewImage(btn, fileName) {
-  btn.parentElement.remove();
-  selectedProductImages = selectedProductImages.filter(f => f.name !== fileName);
-}
+  const name = document.getElementById('signupName').value.trim();
+  const email = document.getElementById('signupEmail').value.trim().toLowerCase();
+  const phone = document.getElementById('signupPhone').value.trim();
+  const password = document.getElementById('signupPassword').value;
 
-function toggleRegister() {
-  alert('📧 Registration form coming soon!');
+  // Capture Role
+  const roleRadios = document.getElementsByName('signupUserType');
+  let selectedRole = 'buyer';
+  for (const radio of roleRadios) {
+    if (radio.checked) {
+      selectedRole = radio.value;
+      break;
+    }
+  }
+
+  const doSignup = async () => {
+    try {
+      showNotification('🛰️ Creating your account...');
+      await window.registerUser(email, password, name, selectedRole);
+
+      // Update local state temporarily for immediate feedback
+      // onAuthStateChanged will soon catch up and set window.currentUserType correctly
+      showNotification(`🎉 Welcome to FarmerHub, ${name}!`);
+      toggleLoginModal();
+      
+      // Send informative greeting email
+      if (typeof sendBackendEmail === 'function') {
+        sendBackendEmail(email, 'Welcome to FarmerHub! 🌾', `<h3>Hello ${name},</h3><p>Thank you for joining India's smartest agricultural marketplace.</p><p>You are now registered as a <strong>${selectedRole}</strong>.</p><p>Start exploring products or listing your crops now!</p>`);
+      }
+
+      // Auto-switch to their dashboard/market
+      const targetSection = selectedRole === 'farmer' ? 'dashboard' : 'buy';
+      showSection(targetSection);
+    } catch (error) {
+      console.error('Signup error:', error);
+      if (error.code === 'auth/email-already-in-use') {
+        showNotification('❌ This email is already registered.');
+      } else {
+        showNotification(error.message || 'Signup failed');
+      }
+    }
+  };
+
+  doSignup();
 }
 
 // ==================== CART FUNCTIONS ====================
 function addToCart(productName, price) {
+  // Check if item already in cart — increment quantity
+  const existing = cart.find(i => i.name === productName && i.price === price);
+  if (existing) {
+    existing.quantity += 1;
+    updateCartCount();
+    showNotification(`✅ ${productName} quantity updated (×${existing.quantity})!`, 'success');
+    animateCartIcon();
+    return;
+  }
   const item = {
-    id: Math.random(),
+    id: Date.now() + Math.random(),
     name: productName,
     price: price,
     quantity: 1
   };
   cart.push(item);
   updateCartCount();
-  showNotification(`✅ ${productName} added to cart!`);
+  showNotification(`✅ ${productName} added to cart!`, 'success');
+  animateCartIcon();
+}
+
+function animateCartIcon() {
+    const icon = document.querySelector('.nav-link[onclick*="toggleCart"]');
+    if (icon) {
+        icon.classList.add('cart-bounce');
+        setTimeout(() => icon.classList.remove('cart-bounce'), 500);
+    }
 }
 
 function updateCartCount() {
@@ -1262,7 +1105,7 @@ function updateCartDisplay() {
   const cartItemsDiv = document.getElementById('cartItems');
 
   if (cart.length === 0) {
-    cartItemsDiv.innerHTML = '<p style="text-align: center; color: #757575;">Your cart is empty</p>';
+    cartItemsDiv.innerHTML = '<div style="text-align:center;padding:30px 0;"><div style="font-size:48px">🛒</div><p style="color:#757575;margin-top:10px">Your cart is empty</p></div>';
     document.getElementById('subtotal').textContent = '₹0';
     document.getElementById('total').textContent = '₹0';
     return;
@@ -1275,28 +1118,45 @@ function updateCartDisplay() {
     const itemTotal = item.price * item.quantity;
     subtotal += itemTotal;
     html += `
-      <div class="cart-item">
-        <div class="cart-item-img">${item.name[0]}</div>
-        <div class="cart-item-info">
-          <p><strong>${item.name}</strong></p>
-          <p class="cart-item-price">₹${item.price}</p>
-          <p>Qty: ${item.quantity}</p>
+      <div class="cart-item" id="cart-item-${item.id}">
+        <div class="cart-item-img" style="background:var(--accent-light,#e8f5e9);border-radius:8px;width:50px;height:50px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:bold;color:var(--accent,#2e7d32)">${item.name[0]}</div>
+        <div class="cart-item-info" style="flex:1;padding:0 10px">
+          <p style="margin:0;font-weight:600;font-size:14px">${item.name}</p>
+          <p style="margin:2px 0;color:var(--accent,#2e7d32);font-weight:700">₹${item.price} each</p>
+          <p style="margin:0;color:#888;font-size:12px">Subtotal: ₹${itemTotal.toLocaleString('en-IN')}</p>
         </div>
-        <button class="cart-remove" onclick="removeFromCart(${item.id})">Remove</button>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button onclick="changeQty(${item.id},-1)" style="width:28px;height:28px;border-radius:50%;border:2px solid #ccc;background:#fff;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center">−</button>
+          <span style="font-weight:700;min-width:20px;text-align:center">${item.quantity}</span>
+          <button onclick="changeQty(${item.id},1)" style="width:28px;height:28px;border-radius:50%;border:2px solid var(--accent,#2e7d32);background:var(--accent,#2e7d32);color:#fff;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center">+</button>
+        </div>
+        <button class="cart-remove" onclick="removeFromCart(${item.id})" style="margin-left:8px;background:none;border:none;color:#e53935;font-size:18px;cursor:pointer" title="Remove">🗑️</button>
       </div>
     `;
   });
 
   cartItemsDiv.innerHTML = html;
-  document.getElementById('subtotal').textContent = '₹' + subtotal;
-  document.getElementById('total').textContent = '₹' + (subtotal + 50); // 50 delivery charge
+  document.getElementById('subtotal').textContent = '₹' + subtotal.toLocaleString('en-IN');
+  document.getElementById('total').textContent = '₹' + (subtotal + 50).toLocaleString('en-IN');
+}
+
+function changeQty(itemId, delta) {
+  const item = cart.find(i => i.id === itemId);
+  if (!item) return;
+  item.quantity += delta;
+  if (item.quantity <= 0) {
+    cart = cart.filter(i => i.id !== itemId);
+    showNotification('🗑️ Item removed from cart', 'info');
+  }
+  updateCartCount();
+  updateCartDisplay();
 }
 
 function removeFromCart(itemId) {
   cart = cart.filter(item => item.id !== itemId);
   updateCartCount();
   updateCartDisplay();
-  showNotification('✅ Item removed from cart');
+  showNotification('🗑️ Item removed from cart', 'info');
 }
 
 function showCart() {
@@ -1305,72 +1165,138 @@ function showCart() {
 
 // ==================== BUY PAGE FUNCTIONS ====================
 function applyFilters() {
-  // Implementation for filter functionality
-  showNotification('✅ Filters applied');
+  const maxPrice = parseFloat(document.getElementById('priceFilter').value) || 10000;
+  const selectedRatings = Array.from(document.querySelectorAll('.rating-filter:checked')).map(cb => parseFloat(cb.value));
+
+  const cards = document.querySelectorAll('#productsList .product-card');
+  let visibleCount = 0;
+
+  cards.forEach(card => {
+    const priceEl = card.querySelector('.product-price');
+    const ratingEl = card.querySelector('.product-rating');
+
+    let price = Infinity;
+    if (priceEl) {
+      const match = priceEl.textContent.match(/₹(\d[\d,]*)/);
+      if (match) price = parseFloat(match[1].replace(/,/g, ''));
+    }
+
+    let rating = 0;
+    if (ratingEl) {
+      const match = ratingEl.textContent.match(/([\d.]+)/);
+      if (match) rating = parseFloat(match[1]);
+    }
+
+    const passesPrice = price <= maxPrice;
+    const passesRating = selectedRatings.length === 0 || selectedRatings.some(r => rating >= r);
+
+    if (passesPrice && passesRating) {
+      card.style.display = '';
+      visibleCount++;
+    } else {
+      card.style.display = 'none';
+    }
+  });
+
+  const noResults = document.getElementById('noProductsMsg');
+  if (visibleCount === 0) {
+    if (!noResults) {
+      const msg = document.createElement('p');
+      msg.id = 'noProductsMsg';
+      msg.style.cssText = 'text-align:center;padding:40px;color:#888;font-size:16px;width:100%';
+      msg.textContent = '😕 No products match your filters. Try adjusting the range.';
+      document.getElementById('productsList').appendChild(msg);
+    }
+  } else {
+    if (noResults) noResults.remove();
+  }
+
+  if (document.getElementById('priceValue')) {
+    document.getElementById('priceValue').textContent = maxPrice.toLocaleString('en-IN');
+  }
+  showNotification(`🔍 ${visibleCount} product(s) match your filters`, 'info');
 }
 
 function clearFilters() {
-  document.querySelectorAll('.filter-group input').forEach(input => {
-    if (input.type === 'checkbox') input.checked = false;
-  });
-  showNotification('✅ Filters cleared');
+  const priceFilter = document.getElementById('priceFilter');
+  if (priceFilter) { priceFilter.value = priceFilter.max || 10000; }
+  if (document.getElementById('priceValue')) document.getElementById('priceValue').textContent = '10,000';
+  document.querySelectorAll('.rating-filter').forEach(cb => cb.checked = false);
+  document.querySelectorAll('#productsList .product-card').forEach(c => c.style.display = '');
+  const noResults = document.getElementById('noProductsMsg');
+  if (noResults) noResults.remove();
+  showNotification('✅ Filters cleared — showing all products', 'success');
 }
 
 function sortProducts() {
-  showNotification('✅ Products sorted');
+  const selectEl = document.querySelector('#buy .sort-bar select');
+  if (!selectEl) return;
+  const sortBy = selectEl.value;
+  const container = document.getElementById('productsList');
+  if (!container) return;
+
+  const cards = Array.from(container.querySelectorAll('.product-card'));
+
+  cards.sort((a, b) => {
+    const getPrice = el => {
+      const m = el.querySelector('.product-price')?.textContent.match(/₹([\d,]+)/);
+      return m ? parseFloat(m[1].replace(/,/g, '')) : 0;
+    };
+    const getRating = el => {
+      const m = el.querySelector('.product-rating')?.textContent.match(/([\d.]+)/);
+      return m ? parseFloat(m[1]) : 0;
+    };
+    const getReviews = el => {
+      const m = el.querySelector('.product-rating')?.textContent.match(/\((\d+)/);
+      return m ? parseInt(m[1]) : 0;
+    };
+
+    if (sortBy === 'Price: Low to High') return getPrice(a) - getPrice(b);
+    if (sortBy === 'Price: High to Low') return getPrice(b) - getPrice(a);
+    if (sortBy === 'Highest Rated') return getRating(b) - getRating(a);
+    if (sortBy === 'Most Reviewed') return getReviews(b) - getReviews(a);
+    return 0; // Relevance - original order
+  });
+
+  cards.forEach(card => container.appendChild(card));
+  showNotification(`📊 Products sorted by "${sortBy}"`, 'success');
 }
 
 // ==================== SELL PAGE FUNCTIONS ====================
-async function submitCropListing(event) {
-  event.preventDefault();
-  const formData = new FormData(event.target);
-  const data = {
-    name: formData.get('cropName'),
-    price: parseFloat(formData.get('cropPrice')),
-    quantity: parseFloat(formData.get('cropQuantity')),
-    unit: formData.get('cropUnit'),
-    category: formData.get('cropCategory'),
-    farmingMethod: formData.get('farmingMethod'),
-    seller: currentUser || 'Anonymous Farmer',
-    sellerId: currentUser?.uid || null,
-    location: formData.get('cropLocation'),
-    description: formData.get('cropDescription'),
-    season: formData.get('cropSeason')
-  };
+// (Using submitSellForm below)
 
-  try {
-    const baseUrl = getApiBaseUrl();
-    const response = await fetch(`${baseUrl}/api/products`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-user-role': currentUserType || 'farmer'
-      },
-      body: JSON.stringify(data)
-    });
-
-    if (!response.ok) throw new Error('Failed to save crop listing to database');
-
-    const savedProduct = await response.json();
-    if (typeof products !== 'undefined') products.unshift(savedProduct);
-    
-    showNotification(`✅ Success! Your ${data.name} listing is now live in the marketplace.`);
-    if (typeof renderMarketplace === 'function') renderMarketplace();
-    event.target.reset();
-  } catch (err) {
-    console.error('Crop listing error:', err);
-    showNotification('❌ Failed to post listing. Please check your connection.');
-  }
-}
 
 // ==================== MARKET PRICES PAGE ====================
 function filterPrices() {
-  const searchTerm = document.getElementById('cropSearch').value;
-  console.log('Finding prices for:', searchTerm);
+  const cropVal = (document.getElementById('cropSelect')?.value || 'All Crops').toLowerCase();
+  const marketVal = (document.getElementById('marketSelect')?.value || 'All Markets').toLowerCase();
+
+  const allRows = document.querySelectorAll('#pricesTableBody tr');
+  let visibleCount = 0;
+
+  allRows.forEach(row => {
+    const cells = row.querySelectorAll('td');
+    if (!cells.length) return;
+    const crop = cells[0]?.textContent.toLowerCase() || '';
+    const mandi = cells[1]?.textContent.toLowerCase() || '';
+
+    const matchCrop = cropVal === 'all crops' || crop.includes(cropVal);
+    const matchMarket = marketVal === 'all markets' || mandi.includes(marketVal.replace('market', '').trim()) || mandi.includes(marketVal.replace('chennai ', '').trim());
+
+    if (matchCrop && matchMarket) {
+      row.style.display = '';
+      visibleCount++;
+    } else {
+      row.style.display = 'none';
+    }
+  });
+
+  const suffix = cropVal !== 'all crops' ? cropVal : 'all crops';
+  showNotification(`📊 Showing ${visibleCount} price record(s) for ${suffix}`, 'info');
 }
 
 function filterByState() {
-  showNotification('✅ Prices filtered by state');
+  filterPrices();
 }
 
 // ==================== WEATHER PAGE ====================
@@ -1424,31 +1350,108 @@ function calculateEMI() {
 
 function submitLoanApplication(event) {
   event.preventDefault();
-  showNotification('✅ Loan application submitted! We will contact you within 2-3 business days.');
-  event.target.reset();
+  const form = event.target;
+  const inputs = form.querySelectorAll('input[required], select[required]');
+  let isValid = true;
+
+  // Remove old errors
+  form.querySelectorAll('.loan-err').forEach(e => e.remove());
+
+  inputs.forEach(input => {
+    input.style.borderColor = '';
+    const val = input.value.trim();
+    let errMsg = '';
+    if (!val) {
+      errMsg = 'This field is required';
+    } else if (input.type === 'tel' && !/^\d{10}$/.test(val)) {
+      errMsg = 'Enter a valid 10-digit phone number';
+    } else if (input.type === 'number' && parseFloat(val) <= 0) {
+      errMsg = 'Value must be greater than 0';
+    }
+    if (errMsg) {
+      isValid = false;
+      input.style.borderColor = '#e53935';
+      const err = document.createElement('span');
+      err.className = 'loan-err';
+      err.style.cssText = 'color:#e53935;font-size:11px;display:block;margin-top:2px';
+      err.textContent = errMsg;
+      input.parentNode.appendChild(err);
+    }
+  });
+
+  if (!isValid) {
+    showNotification('❌ Please fix the errors in the form', 'error');
+    return;
+  }
+
+  showNotification('✅ Loan application submitted! We will contact you within 2-3 business days.', 'success');
+  form.querySelectorAll('.loan-err').forEach(e => e.remove());
+  form.querySelectorAll('input').forEach(i => i.style.borderColor = '');
+  form.reset();
 }
 
 // ==================== INSURANCE APPLICATION ====================
 function submitInsuranceApplication(event) {
   event.preventDefault();
+  const form = event.target;
 
-  // Get form values
-  const fullName = document.getElementById('insFullName').value;
-  const phone = document.getElementById('insPhone').value;
+  // Remove old errors
+  form.querySelectorAll('.ins-err').forEach(e => e.remove());
+  form.querySelectorAll('input,select,textarea').forEach(i => i.style.borderColor = '');
+
+  const fullName = document.getElementById('insFullName').value.trim();
+  const phone = document.getElementById('insPhone').value.trim();
+  const email = document.getElementById('insEmail').value.trim();
+  const aadhar = document.getElementById('insAadhar').value.trim();
+  const farmLocation = document.getElementById('insFarmLocation').value.trim();
+  const district = document.getElementById('insDistrict').value.trim();
+  const farmSize = document.getElementById('insFarmSize').value.trim();
+  const crop = document.getElementById('insCrop').value.trim();
   const scheme = document.getElementById('insScheme').value;
+  const terms = document.getElementById('insTerms').checked;
 
-  // Validate form
-  if (!fullName || !phone || !scheme) {
-    showNotification('❌ Please fill all required fields');
+  const addErr = (id, msg) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.borderColor = '#e53935';
+    const err = document.createElement('span');
+    err.className = 'ins-err';
+    err.style.cssText = 'color:#e53935;font-size:11px;display:block;margin-top:2px';
+    err.textContent = msg;
+    el.parentNode.appendChild(err);
+  };
+
+  let isValid = true;
+
+  if (!fullName || fullName.length < 3) { addErr('insFullName', 'Enter your full name (min 3 characters)'); isValid = false; }
+  if (!/^\d{10}$/.test(phone)) { addErr('insPhone', 'Enter a valid 10-digit phone number'); isValid = false; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { addErr('insEmail', 'Enter a valid email address'); isValid = false; }
+  if (!/^\d{12}$/.test(aadhar)) { addErr('insAadhar', 'Aadhar must be exactly 12 digits'); isValid = false; }
+  if (!farmLocation) { addErr('insFarmLocation', 'Village/location is required'); isValid = false; }
+  if (!district) { addErr('insDistrict', 'District is required'); isValid = false; }
+  if (!farmSize || parseFloat(farmSize) <= 0) { addErr('insFarmSize', 'Enter a valid farm size'); isValid = false; }
+  if (!crop) { addErr('insCrop', 'Enter the primary crop name'); isValid = false; }
+  if (!scheme) {
+    const schemeEl = document.getElementById('insScheme');
+    if (schemeEl) { schemeEl.style.borderColor = '#e53935'; }
+    const err = document.createElement('span');
+    err.className = 'ins-err';
+    err.style.cssText = 'color:#e53935;font-size:11px;display:block;margin-top:2px';
+    err.textContent = 'Please select an insurance scheme';
+    if (schemeEl) schemeEl.parentNode.appendChild(err);
+    isValid = false;
+  }
+  if (!terms) { showNotification('❌ Please agree to terms and conditions', 'error'); isValid = false; }
+
+  if (!isValid) {
+    showNotification('❌ Please fix all errors before submitting', 'error');
     return;
   }
 
-  // Show success message with details
-  const message = `✅ Insurance Application Submitted!\n\nApplicant: ${fullName}\nScheme: ${scheme}\nPhone: ${phone}\n\nWe will verify your details and contact you within 3-5 business days.`;
-  showNotification(message);
-
-  // Reset form
-  event.target.reset();
+  showNotification(`✅ Insurance application for ${scheme} submitted! We will contact ${fullName} within 3-5 business days.`, 'success');
+  form.querySelectorAll('.ins-err').forEach(e => e.remove());
+  form.querySelectorAll('input,select,textarea').forEach(i => i.style.borderColor = '');
+  form.reset();
 }
 
 
@@ -1575,13 +1578,32 @@ function localAiRespond(message) {
   if (m.includes('wheat') || m.includes('sowing')) {
     return '🌾 Wheat sowing is typically Oct-Nov in North India; optimal temp 20-25°C. Use certified seeds and proper spacing.';
   }
-
   if (m.includes('price') || m.includes('rate')) {
     return '💹 Market rates change daily. Provide your crop and location for a more specific estimate or check the Market Prices section.';
   }
 
   if (m.includes('disease') || m.includes('pest')) {
     return '🩺 Describe the symptoms (spots, yellowing, wilting, insects) and I will suggest likely causes and treatments.';
+  }
+
+  if (m.includes('loan') || m.includes('credit') || m.includes('finance')) {
+    return '🏦 We offer agricultural loans from ₹50,000 to ₹5,00,000 at low interest rates. Please visit the Loans section to apply.';
+  }
+
+  if (m.includes('insurance') || m.includes('pmfby') || m.includes('claim')) {
+    return '🛡️ Protect your crops against weather risks! Check the Insurance section to estimate your premium and apply.';
+  }
+
+  if (m.includes('maize') || m.includes('corn')) {
+    return '🌽 For Maize: Fall armyworm is a major pest. Spray Spinetoram or Chlorantraniliprole whorl application. Maintain proper spacing to reduce humidity.';
+  }
+
+  if (m.includes('sugarcane')) {
+    return '🎋 Sugarcane tip: Early shoot borer can be managed by avoiding delayed planting and using chlorantraniliprole. Trash mulching helps conserve moisture.';
+  }
+
+  if (m.includes('tractor') || m.includes('equipment') || m.includes('machine')) {
+    return '🚜 You can rent or buy agricultural equipment like tractors, rotavators, and harvesters directly from our Equipment section.';
   }
 
   if (m.includes('thanks') || m.includes('thank')) {
@@ -1895,17 +1917,8 @@ function sendContactRequest(event, farmerName) {
 }
 
 // ==================== COMMUNITY FORUM ====================
-function toggleNewPost() {
-  const form = document.getElementById('newPostForm');
-  form.style.display = form.style.display === 'none' ? 'block' : 'none';
-}
+// (Using submitCommunityPost below)
 
-function createPost(event) {
-  event.preventDefault();
-  showNotification('✅ Your post published successfully! Other farmers will see it now.');
-  event.target.reset();
-  toggleNewPost();
-}
 
 // ==================== VIDEO TUTORIALS ====================
 function filterVideos() {
@@ -1968,7 +1981,7 @@ function updateCheckoutDisplay() {
   document.getElementById('checkoutTotal').textContent = '₹' + total;
 }
 
-function proceedToPayment() {
+async function proceedToPayment() {
   // Validate form fields
   const firstName = document.getElementById('firstName').value.trim();
   const lastName = document.getElementById('lastName').value.trim();
@@ -2005,13 +2018,6 @@ function proceedToPayment() {
 
   // Get selected payment method
   const paymentMethod = document.querySelector('input[name="payment"]:checked').value;
-
-  // Handle Razorpay payment
-  if (paymentMethod === 'razorpay') {
-    proceedToPaymentWithRazorpay(firstName, lastName, phone, email, address, city, pincode, state, country);
-    return;
-  }
-
   const deliveryMethod = document.querySelector('input[name="delivery"]:checked').value;
 
   // Calculate totals
@@ -2055,21 +2061,161 @@ function proceedToPayment() {
     total: total
   };
 
-  // Save to MongoDB
-  saveOrderToMongoDB(window.currentOrder);
+  // If Razorpay (Card or UPI) is selected, initiate Razorpay flow
+  if (paymentMethod === 'card' || paymentMethod === 'upi') {
+    const upiId = paymentMethod === 'upi' ? document.getElementById('upiId').value.trim() : null;
+    initiateRazorpayPayment(total, {
+      name: `${firstName} ${lastName}`,
+      email: email,
+      contact: phone,
+      vpa: upiId
+    }, paymentMethod);
+    return;
+  }
 
-  // Send order email
-  sendResendEmail(
-    email,
-    `Order Confirmed - ${orderId}`,
-    `Dear ${firstName},\n\nYour order ${orderId} has been confirmed!\n\nTotal: ₹${total}\n\nThank you for shopping at FarmerHub!\n\nBest Regards,\nFarmerHub Team`
-  );
+  // Populate confirmation page (for COD)
+  finishOrder();
+}
 
+/**
+ * Handle Razorpay Payment Flow
+ * @param {number} totalAmount - Total amount in INR
+ * @param {object} userData - User info (name, email, contact)
+ * @param {string} method - Selected payment method ('card' or 'upi')
+ */
+async function initiateRazorpayPayment(totalAmount, userData, method) {
+  try {
+    showNotification('🔗 Connecting to secure payment gateway...', 'info');
+
+    // 1. Create order on the server
+    const response = await fetch(`${API_BASE_URL}/create-order`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        amount: Math.round(totalAmount * 100), // Ensuring integer paise
+        currency: 'INR',
+        receipt: window.currentOrder.orderId,
+        orderId: window.currentOrder.orderId,
+        userId: auth?.currentUser?.uid || 'guest',
+        userEmail: userData.email
+      })
+    });
+
+    const orderData = await response.json();
+
+    if (!orderData.success) {
+      throw new Error(orderData.error || 'Failed to initialize payment');
+    }
+
+    // 2. Open Razorpay Checkout with dynamic configuration
+    const options = {
+      key: orderData.keyId,
+      amount: orderData.amount,
+      currency: orderData.currency,
+      name: 'FarmerHub',
+      description: 'Order Payment',
+      order_id: orderData.orderId,
+      // Dynamic method prioritization
+      config: {
+        display: {
+          blocks: {
+            banks: {
+              name: 'Other Methods',
+              instruments: ['netbanking', 'wallet']
+            }
+          },
+          sequence: ['block.banks'],
+          preferences: {
+            show_default_blocks: true
+          }
+        }
+      },
+      handler: async function (response) {
+        // 3. Verify payment on the server
+        showNotification('🛡️ Verifying payment...', 'info');
+        const verifyRes = await fetch(`${API_BASE_URL}/verify-payment`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            orderId: orderData.orderId,
+            paymentId: response.razorpay_payment_id,
+            signature: response.razorpay_signature
+          })
+        });
+
+        const verifyData = await verifyRes.json();
+
+        if (verifyData.success && verifyData.verified) {
+          showNotification('✅ Payment verified successfully!');
+          finishOrder();
+        } else {
+          showNotification('❌ Payment verification failed. Please contact support.', 'error');
+        }
+      },
+      prefill: {
+        name: userData.name,
+        email: userData.email,
+        contact: userData.contact,
+        method: method, // Pre-select the method in Razorpay
+        vpa: userData.vpa // Pre-fill VPA for UPI
+      },
+      notes: {
+        order_id: window.currentOrder.orderId
+      },
+      theme: {
+        color: '#2e7d32' // Theme color matching FarmerHub
+      }
+    };
+
+    // If this is a subscription payment (indicated by target)
+    if (userData.target === 'subscription') {
+      options.name = 'FarmerHub Premium';
+      options.description = 'Monthly Membership Subscription';
+      options.prefill.method = 'upi'; // Default to UPI for subscriptions
+      options.handler = async function (response) {
+        showNotification('🛡️ Verifying subscription...', 'info');
+        // verification logic...
+        await updateSubscriptionStatus();
+      };
+    }
+
+    // If UPI is selected, hide other methods or expand UPI
+    if (method === 'upi') {
+      options.config.display.language = 'en';
+      // options.config.display.blocks... could be used for more complex filtering
+    }
+
+    const rzp = new Razorpay(options);
+    rzp.on('payment.failed', function (response) {
+      showNotification(`❌ Payment failed: ${response.error.description}`, 'error');
+    });
+    rzp.open();
+
+  } catch (error) {
+    console.error('Razorpay initialization error:', error);
+    showNotification('❌ Could not start payment process. Please try COD.', 'error');
+  }
+}
+
+/**
+ * Finalize the order process (after COD or successful Razorpay payment)
+ */
+function finishOrder() {
   // Populate confirmation page
   displayOrderConfirmation();
 
   // Navigate to confirmation page
   showSection('confirmation');
+
+  // Track sales if farmer (Firebase)
+  trackOrderSales(window.currentOrder);
+
+  // Save to Firestore
+  saveOrderToFirestore(window.currentOrder);
 
   // Clear cart for next purchase
   cart = [];
@@ -2078,113 +2224,68 @@ function proceedToPayment() {
   showNotification('✅ Order placed successfully!');
 }
 
-function proceedToPaymentWithRazorpay(firstName, lastName, phone, email, address, city, pincode, state, country) {
-  const deliveryMethod = document.querySelector('input[name="delivery"]:checked').value;
-
-  // Calculate total
-  let subtotal = 0;
-  cart.forEach(item => {
-    subtotal += item.price * item.quantity;
-  });
-
-  const deliveryCharge = deliveryMethod === 'express' ? 99 : 0;
-  const tax = Math.round(subtotal * 0.05);
-  const total = subtotal + deliveryCharge + tax;
-
-  const orderId = 'ORD-' + Math.random().toString(36).substr(2, 9).toUpperCase();
-
-  // Store order details for success handler
-  window.razorpayOrderData = {
-    orderId: orderId,
-    firstName: firstName,
-    lastName: lastName,
-    phone: phone,
-    email: email,
-    address: address,
-    city: city,
-    pincode: pincode,
-    state: state,
-    country: country,
-    deliveryMethod: deliveryMethod === 'express' ? 'Express (1-2 days)' : 'Standard (3-5 days)',
-    items: JSON.parse(JSON.stringify(cart)),
-    subtotal: subtotal,
-    delivery: deliveryCharge,
-    tax: tax,
-    total: total
-  };
-
-  const options = {
-    key: 'rzp_live_YOUR_KEY_ID', // Replace with your actual Razorpay key
-    amount: total * 100,
-    currency: 'INR',
-    name: 'FarmerHub',
-    description: `Order ${orderId}`,
-    image: 'https://via.placeholder.com/64?text=FarmerHub',
-    order_id: orderId,
-    prefill: {
-      name: firstName + ' ' + lastName,
-      email: email,
-      contact: phone
-    },
-    notes: {
-      orderId: orderId,
-      address: address,
-      city: city
-    },
-    handler: function (response) {
-      handleRazorpaySuccess(response);
-    },
-    theme: {
-      color: '#2e7d32'
-    }
-  };
-
+async function saveOrderToFirestore(order) {
   try {
-    const rzp = new Razorpay(options);
-    rzp.open();
-  } catch (error) {
-    showNotification('❌ Razorpay not loaded. Please try Cash on Delivery.');
-    console.error('Razorpay Error:', error);
+    const auth = auth || window.auth || (typeof firebase !== 'undefined' ? firebase.auth() : null);
+    const orderRecord = {
+      orderId: order.orderId,
+      buyerId: auth?.currentUser?.uid || 'guest',
+      firstName: order.firstName,
+      lastName: order.lastName,
+      phone: order.phone,
+      email: order.email,
+      address: order.address,
+      city: order.city,
+      pincode: order.pincode,
+      state: order.state,
+      country: order.country,
+      deliveryMethod: order.deliveryMethod,
+      paymentMethod: order.paymentMethod,
+      items: order.items,
+      subtotal: order.subtotal,
+      deliveryCharge: order.delivery || 0,
+      tax: order.tax || 0,
+      total: order.total,
+      status: 'Processing'
+    };
+
+    if (window.addDocument) {
+        await window.addDocument('orders', orderRecord, order.orderId);
+        console.log('✅ Order saved to Firestore');
+    }
+  } catch (err) {
+    console.error('Firestore order save failed:', err);
   }
 }
 
-function handleRazorpaySuccess(response) {
-  const orderData = window.razorpayOrderData;
+/**
+ * Update total sales for the farmer in Firestore
+ */
+async function trackOrderSales(order) {
+  try {
+    const db = getFirestoreDb();
+    if (!db) return;
 
-  showNotification(`✅ Payment Successful!\n\nTransaction ID: ${response.razorpay_payment_id}`);
+    // In a real app, we'd loop through items and update each farmer's sales.
+    // For this prototype, we'll update the current user if they are a farmer (simulating self-sales)
+    // or a fixed farmer ID for demonstration.
+    if (currentUserType === 'farmer' && auth.currentUser) {
+      const farmerRef = db.collection('users').doc(auth.currentUser.uid);
+      const doc = await farmerRef.get();
+      if (doc.exists) {
+        const currentSales = doc.data().totalSales || 0;
+        await farmerRef.update({
+          totalSales: currentSales + order.total
+        });
 
-  // Generate order with payment details
-  window.currentOrder = {
-    orderId: orderData.orderId,
-    orderDate: new Date().toLocaleDateString('en-IN', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    }),
-    ...orderData,
-    paymentMethod: 'Razorpay (Card/UPI/Wallet)',
-    paymentId: response.razorpay_payment_id
-  };
-
-  // Send confirmation email
-  sendResendEmail(
-    orderData.email,
-    `✅ Payment Confirmed - Order ${orderData.orderId}`,
-    `Dear ${orderData.firstName},\n\nYour payment has been successfully processed!\n\nOrder ID: ${orderData.orderId}\nTransaction ID: ${response.razorpay_payment_id}\nTotal Amount: ₹${orderData.total}\n\nYour order will be dispatched within 24 hours.\n\nBest Regards,\nFarmerHub Team`
-  );
-
-  // Display confirmation
-  displayOrderConfirmation();
-
-  // Navigate to confirmation page
-  setTimeout(() => {
-    showSection('confirmation');
-  }, 1000);
-
-  // Clear cart
-  cart = [];
-  updateCartCount();
+        // Refresh membership UI if visible
+        const freshData = (await farmerRef.get()).data();
+        updateUserMembershipUI(freshData);
+      }
+    }
+  } catch (err) {
+    console.error('Failed to track sales:', err);
+  }
 }
 
 function displayOrderConfirmation() {
@@ -2269,49 +2370,115 @@ function continueShoppingFromConfirmation() {
 }
 
 // ==================== UTILITY FUNCTIONS ====================
-function showNotification(message) {
-  // Create notification element
+function showNotification(message, type = 'success') {
+  // Remove existing notifications of same type to avoid stacks
+  document.querySelectorAll('.fh-toast').forEach(n => n.remove());
+
+  const colors = {
+    success: { bg: 'linear-gradient(135deg,#2e7d32,#43a047)', border: '#1b5e20' },
+    error: { bg: 'linear-gradient(135deg,#c62828,#e53935)', border: '#b71c1c' },
+    info: { bg: 'linear-gradient(135deg,#1565c0,#1e88e5)', border: '#0d47a1' },
+    warning: { bg: 'linear-gradient(135deg,#e65100,#fb8c00)', border: '#bf360c' }
+  };
+  const c = colors[type] || colors.success;
+
   const notification = document.createElement('div');
+  notification.className = 'fh-toast';
   notification.style.cssText = `
     position: fixed;
-    top: 80px;
+    top: 85px;
     right: 20px;
-    background: #4caf50;
+    background: ${c.bg};
     color: white;
-    padding: 15px 20px;
-    border-radius: 8px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    z-index: 2000;
-    animation: slideIn 0.3s ease-in;
+    padding: 12px 20px;
+    border-radius: 10px;
+    border-left: 4px solid ${c.border};
+    box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+    z-index: 9999;
+    font-size: 14px;
+    font-weight: 500;
+    max-width: 360px;
+    line-height: 1.4;
+    transform: translateX(120%);
+    transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
   `;
   notification.textContent = message;
-
   document.body.appendChild(notification);
 
-  // Remove after 3 seconds
+  // Animate in
+  requestAnimationFrame(() => {
+    notification.style.transform = 'translateX(0)';
+  });
+
+  // Remove after 3.5 seconds
+  const duration = type === 'error' ? 4500 : 3500;
   setTimeout(() => {
-    notification.style.animation = 'fadeOut 0.3s ease-out';
-    setTimeout(() => notification.remove(), 300);
-  }, 3000);
+    notification.style.transform = 'translateX(120%)';
+    setTimeout(() => notification.remove(), 380);
+  }, duration);
 }
 
 // ==================== INITIALIZATION ====================
-document.addEventListener('DOMContentLoaded', function () {
-  // Hide preloader
-  const preloader = document.getElementById('preloader');
-  if (preloader) {
-    setTimeout(() => {
-      preloader.classList.add('fade-out');
-    }, 1500); // 1.5s delay for professional feel
-  }
+document.addEventListener('DOMContentLoaded', async function () {
+  const auth = getFirebaseAuth();
+  if (auth) {
+    auth.onAuthStateChanged(async (user) => {
+      if (user) {
+        isLoggedIn = true;
+        currentUser = user.displayName || user.email || 'User';
+        currentUserType = currentUserType || 'farmer';
 
-  // Restore login state from localStorage
-  const savedLoginState = localStorage.getItem('isLoggedIn');
-  if (savedLoginState === 'true') {
-    isLoggedIn = true;
-    currentUser = localStorage.getItem('currentUser');
-    currentUserPhone = localStorage.getItem('currentUserPhone');
-    currentUserType = localStorage.getItem('currentUserType');
+        try {
+          const db = getFirestoreDb();
+          if (db) {
+            const doc = await db.collection('users').doc(user.uid).get();
+            // Real-time listener for user profile & membership
+            db.collection('users').doc(user.uid).onSnapshot(doc => {
+              if (doc.exists) {
+                const data = doc.data() || {};
+                currentUserPhone = data.phone || null;
+                currentUserType = data.userType || currentUserType;
+                currentUser = data.name || currentUser;
+
+                // Apply role-based UI
+                applyRoleBasedUI(currentUserType);
+
+                // Load role-specific data
+                if (currentUserType === 'admin') {
+                  loadPendingFarmers(); // This will now also be real-time
+                } else if (currentUserType === 'farmer') {
+                  updateUserMembershipUI(data);
+                }
+
+                // Sync with Supabase profile
+                syncSupabaseProfile(doc.id, data);
+              }
+            }, err => {
+              console.error('Real-time listener error:', err);
+            });
+          }
+        } catch (err) {
+          console.error('Failed to load user profile:', err);
+        }
+      } else {
+        isLoggedIn = false;
+        currentUser = null;
+        currentUserPhone = null;
+      }
+
+      if (isLoggedIn && currentUser) {
+        updateLoginButton();
+        updateUserGreeting();
+      } else {
+        const greetingSection = document.getElementById('userGreeting');
+        const btn = document.getElementById('loginBtn');
+        if (greetingSection) greetingSection.classList.add('hidden');
+        if (btn) {
+          btn.innerHTML = 'Login';
+          btn.onclick = toggleLoginModal;
+        }
+      }
+    });
   }
 
   // Initialize with home page
@@ -2324,18 +2491,156 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   document.querySelectorAll('.nav-link')[0].classList.add('active');
 
-  // Update UI state
-  updateLoginButton();
-  if (isLoggedIn && currentUser) {
-    updateUserGreeting();
+  // Add event listeners for checkout delivery method changes
+  const deliveryRadios = document.querySelectorAll('input[name="delivery"]');
+  deliveryRadios.forEach(radio => {
+    radio.addEventListener('change', function () {
+      updateCheckoutDisplay();
+    });
+  });
+
+  // Add event listener for checkout payment method changes
+  const paymentRadios = document.querySelectorAll('input[name="payment"]');
+  paymentRadios.forEach(radio => {
+    radio.addEventListener('change', function () {
+      const upiIdContainer = document.getElementById('upiIdContainer');
+      if (upiIdContainer) {
+        if (this.value === 'upi') {
+          upiIdContainer.classList.remove('hidden');
+        } else {
+          upiIdContainer.classList.add('hidden');
+        }
+      }
+    });
+  });
+
+  // Restore remembered username if exists
+  const remembered = localStorage.getItem('rememberedUsername');
+  if (remembered) {
+    const usernameInput = document.getElementById('loginEmail');
+    if (usernameInput) usernameInput.value = remembered;
   }
 
-  // Load initial data
+  await fetchAppData();
+  // Load featured products on home page
   loadFeaturedProducts();
+
+  // Load market prices on prices page
   loadMarketPrices();
+
+  // Load farmers list if present
   if (typeof loadFarmers === 'function') loadFarmers();
-  loadMarketProducts(); // Load real products from Firestore
+  initCommunity();
+
+  // Add products to the products list on buy page
+  renderMarketplace();
 });
+
+function renderMarketplace(filteredProducts = null) {
+  const productsList = document.getElementById('productsList');
+  if (!productsList) return;
+
+  const displayProducts = filteredProducts || products;
+  productsList.innerHTML = '';
+
+  if (displayProducts.length === 0) {
+    productsList.innerHTML = `
+      <div style="grid-column: 1/-1; text-align: center; padding: 60px; border-radius: 20px;" class="glass-effect">
+        <div style="font-size: 48px; margin-bottom: 20px;">📦</div>
+        <h3>No Crops Found</h3>
+        <p>Try adjusting your search or filters to find what you're looking for.</p>
+      </div>
+    `;
+    return;
+  }
+
+  displayProducts.forEach((product, index) => {
+    const productCard = document.createElement('div');
+    productCard.className = 'product-card glass-effect animate-in';
+    productCard.style.animationDelay = `${index * 50}ms`;
+
+    const canDelete = (currentUserType === 'admin') || (auth.currentUser && product.sellerId === auth.currentUser.uid);
+    const deleteBtn = canDelete ? `<button class="delete-btn-circle" onclick="deleteProduct('${product.id}', '${product.name}')"><i class="fa-solid fa-trash"></i></button>` : '';
+
+    // Image logic
+    let primaryImage = '📦';
+    if (product.images && product.images.length > 0) {
+        const img = typeof product.images[0] === 'string' ? product.images[0] : product.images[0].url;
+        primaryImage = `<img src="${img}" style="width: 100%; height: 100%; object-fit: cover;">`;
+    } else if (product.image) {
+        primaryImage = (product.image.startsWith('http') || product.image.startsWith('data:')) 
+            ? `<img src="${product.image}" style="width: 100%; height: 100%; object-fit: cover;">`
+            : `<span style="font-size: 64px;">${product.image}</span>`;
+    }
+
+    // New Data Badges
+    const gradeBadge = product.grade ? `<span class="badge badge-grade">Grade ${product.grade}</span>` : '';
+    const organicBadge = product.isOrganic ? `<span class="badge badge-organic">🌿 Organic</span>` : '';
+    const harvestDate = product.harvest?.harvestedAt ? new Date(product.harvest.harvestedAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : 'Fresh';
+
+    productCard.innerHTML = `
+      ${deleteBtn}
+      <div class="product-image-wrapper">
+        ${primaryImage}
+        <div class="product-badges-overlay">
+            ${gradeBadge}
+            ${organicBadge}
+        </div>
+      </div>
+      
+      <div class="product-info">
+        <div class="seller-mini">
+            <span class="seller-name">👨‍🌾 ${product.seller?.name || product.sellerName || 'Local Farmer'}</span>
+            <span class="seller-origin">${product.origin?.state || 'Nearby'}</span>
+        </div>
+        
+        <h3 class="product-title">${product.name}</h3>
+        
+        <div class="product-meta-row">
+            <span class="harvest-info">🚜 Harvested: <strong>${harvestDate}</strong></span>
+            <span class="rating">⭐ ${product.rating?.average || 5.0}</span>
+        </div>
+
+        <div class="pricing-block">
+            <div class="price-main">
+                <span class="currency">₹</span>
+                <span class="amount">${product.price}</span>
+                <span class="unit">/${product.unit || 'kg'}</span>
+            </div>
+            ${product.discount > 0 ? `
+                <div class="price-discount">
+                    <span class="old-price">₹${product.originalPrice || Math.round(product.price * 1.25)}</span>
+                    <span class="percent">-${product.discount}%</span>
+                </div>
+            ` : ''}
+        </div>
+
+        <button class="btn btn-primary add-to-cart-btn" onclick="addToCart('${product.name.replace(/'/g, "\\'")}', ${product.price})">
+            <i class="fa-solid fa-cart-shopping"></i> Add to Cart
+        </button>
+      </div>
+    `;
+    productsList.appendChild(productCard);
+  });
+}
+
+async function deleteProduct(productId, productName) {
+  if (!confirm(`Are you sure you want to delete "${productName}"?`)) return;
+
+  try {
+    if (window.deleteDocument) {
+        await window.deleteDocument('products', productId);
+        showNotification(`✅ "${productName}" deleted from Firestore`);
+        fetchProductsFromFirestore();
+    }
+  } catch (err) {
+    console.error('Firestore delete failed:', err);
+    // Local fallback if ID wasn't in Firestore
+    products = products.filter(p => p.id !== productId && p.name !== productName);
+    showNotification(`✅ "${productName}" removed locally`);
+    renderMarketplace();
+  }
+}
 
 // ==================== ADDITIONAL MISSING FUNCTIONS ====================
 
@@ -2349,78 +2654,306 @@ function performSearch() {
   showSection('buy');
 }
 
-function submitSellForm(event) {
+async function submitSellForm(event) {
   event.preventDefault();
-  const productName = event.target.elements[0].value;
-  showNotification(`✅ Your ${productName} has been listed successfully! Buyers will contact you soon.`);
-  event.target.reset();
+  const form = event.target;
+
+  // Remove old errors
+  form.querySelectorAll('.sell-err').forEach(e => e.remove());
+  form.querySelectorAll('input,select,textarea').forEach(i => i.style.borderColor = '');
+
+  const elements = form.elements;
+  const productName = elements[0]?.value.trim();
+  const price = parseFloat(elements[1]?.value);
+  const quantity = parseFloat(elements[2]?.value);
+  const unit = form.querySelector('select')?.value || 'Kg';
+  const description = form.querySelector('textarea')?.value.trim();
+  const deliveryOpt = form.querySelectorAll('select')[1]?.value || 'Self Pickup';
+  const location = form.querySelector('input[placeholder*="village"]')?.value.trim() || form.querySelector('input[placeholder*="city"]')?.value.trim();
+  const imageInput = document.getElementById('productImages');
+
+  const addErr = (el, msg) => {
+    if (!el) return;
+    el.style.borderColor = '#e53935';
+    const err = document.createElement('span');
+    err.className = 'sell-err';
+    err.style.cssText = 'color:#e53935;font-size:11px;display:block;margin-top:2px';
+    err.textContent = msg;
+    el.parentNode.appendChild(err);
+  };
+
+  let isValid = true;
+  if (!productName || productName.length < 2) { addErr(elements[0], 'Product name must be at least 2 characters'); isValid = false; }
+  if (isNaN(price) || price <= 0) { addErr(elements[1], 'Enter a valid price greater than ₹0'); isValid = false; }
+  if (isNaN(quantity) || quantity <= 0) { addErr(elements[2], 'Enter a valid quantity greater than 0'); isValid = false; }
+  if (!description || description.length < 10) {
+    const ta = form.querySelector('textarea');
+    if (ta) { addErr(ta, 'Description must be at least 10 characters'); isValid = false; }
+  }
+
+  if (!isValid) {
+    showNotification('❌ Please fix the errors in the sell form', 'error');
+    return;
+  }
+
+  try {
+      showNotification('🛰️ Listing your product...', 'info');
+      
+      const uploadedImageUrls = [];
+      if (imageInput && imageInput.files.length > 0) {
+          const files = Array.from(imageInput.files).slice(0, 5);
+          for (const file of files) {
+              const storageRef = firebase.storage().ref();
+              const fileRef = storageRef.child(`products/${Date.now()}_${file.name}`);
+              await fileRef.put(file);
+              const url = await fileRef.getDownloadURL();
+              uploadedImageUrls.push(url);
+          }
+      }
+
+      const newProduct = {
+        name: productName,
+        price: price,
+        originalPrice: price + (price * 0.2),
+        discount: 20,
+        images: uploadedImageUrls,
+        image: uploadedImageUrls.length > 0 ? uploadedImageUrls[0] : '📦',
+        category: 'Fresh Produce',
+        sellerId: auth.currentUser?.uid || 'anonymous',
+        sellerName: currentUser || 'Anonymous Farmer',
+        location: location || 'N/A',
+        description: description,
+        quantity: quantity,
+        unit: unit,
+        delivery: deliveryOpt,
+        reviews: 0,
+        rating: 5.0,
+        approved: false, // Wait for admin approval
+        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+      };
+
+      if (window.addDocument) {
+          await window.addDocument('products', newProduct);
+          showNotification(`✅ "${productName}" listed successfully! It will be visible once approved by admin.`, 'success');
+          form.reset();
+          const preview = document.getElementById('imagePreviewContainer');
+          if (preview) preview.innerHTML = '';
+          fetchProductsFromFirestore();
+      }
+  } catch (err) {
+      console.error('Final product saving failed:', err);
+      showNotification('❌ Failed to list product. ' + err.message, 'error');
+  }
 }
 
-// Community posts in-memory store
-const communityPosts = [];
+async function generateInvoice(order) {
+    if (!order) {
+        showNotification('❌ No order data available', 'error');
+        return;
+    }
+
+    showNotification('📄 Generating Invoice...', 'info');
+
+    const invoiceDiv = document.createElement('div');
+    invoiceDiv.style.cssText = `
+        position: fixed;
+        left: -9999px;
+        top: 0;
+        width: 600px;
+        background: white;
+        padding: 40px;
+        color: #333;
+        font-family: 'Inter', sans-serif;
+    `;
+
+    invoiceDiv.innerHTML = `
+        <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #2e7d32; padding-bottom: 20px;">
+            <div>
+                <h1 style="color: #2e7d32; margin: 0;">FarmerHub</h1>
+                <p style="margin: 5px 0;">Digital Bill / Tax Invoice</p>
+            </div>
+            <div style="text-align: right;">
+                <p><strong>Order ID:</strong> ${order.orderId}</p>
+                <p><strong>Date:</strong> ${order.orderDate}</p>
+            </div>
+        </div>
+        <div style="margin: 30px 0; display: flex; justify-content: space-between;">
+            <div>
+                <h4 style="margin: 0 0 10px 0;">Billed To:</h4>
+                <p style="margin: 3px 0;"><strong>${order.firstName} ${order.lastName}</strong></p>
+                <p style="margin: 3px 0;">${order.address}</p>
+                <p style="margin: 3px 0;">${order.city}, ${order.state} ${order.pincode}</p>
+                <p style="margin: 3px 0;">Phone: ${order.phone}</p>
+            </div>
+            <div style="text-align: right;">
+                <h4 style="margin: 0 0 10px 0;">Seller Info:</h4>
+                <p style="margin: 3px 0;">FarmerHub Logistics</p>
+                <p style="margin: 3px 0;">support@farmerhub.com</p>
+            </div>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
+            <thead>
+                <tr style="background: #f5f5f5;">
+                    <th style="padding: 10px; border: 1px solid #ddd; text-align: left;">Item</th>
+                    <th style="padding: 10px; border: 1px solid #ddd; text-align: center;">Qty</th>
+                    <th style="padding: 10px; border: 1px solid #ddd; text-align: right;">Price</th>
+                    <th style="padding: 10px; border: 1px solid #ddd; text-align: right;">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${order.items.map(item => `
+                    <tr>
+                        <td style="padding: 10px; border: 1px solid #ddd;">${item.name}</td>
+                        <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.quantity}</td>
+                        <td style="padding: 10px; border: 1px solid #ddd; text-align: right;">₹${item.price}</td>
+                        <td style="padding: 10px; border: 1px solid #ddd; text-align: right;">₹${item.price * item.quantity}</td>
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+        <div style="margin-top: 30px; border-top: 1px solid #eee; padding-top: 20px;">
+            <div style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
+                <div style="width: 200px;">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                        <span>Subtotal:</span>
+                        <span>₹${order.subtotal}</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                        <span>Delivery:</span>
+                        <span>₹${order.delivery}</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                        <span>Tax (5%):</span>
+                        <span>₹${order.tax}</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 1.2rem; margin-top: 10px; color: #2e7d32;">
+                        <span>Total:</span>
+                        <span>₹${order.total}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div style="margin-top: 50px; text-align: center; color: #888; border-top: 1px solid #eee; padding-top: 20px; font-size: 12px;">
+            <p>Thank you for supporting Indian farmers! 🌾</p>
+            <p>FarmerHub - Directly from Farm to Home</p>
+        </div>
+    `;
+
+    document.body.appendChild(invoiceDiv);
+
+    try {
+        const canvas = await html2canvas(invoiceDiv, { scale: 2 });
+        const imgData = canvas.toDataURL('image/jpeg', 0.95);
+        const link = document.createElement('a');
+        link.download = `Invoice_${order.orderId}.jpg`;
+        link.href = imgData;
+        link.click();
+        showNotification('✅ Invoice downloaded successfully!');
+    } catch (err) {
+        console.error('Invoice gen failed:', err);
+        showNotification('❌ Could not generate invoice', 'error');
+    } finally {
+        document.body.removeChild(invoiceDiv);
+    }
+}
+
+// ==================== COMMUNITY & FEED ====================
+
+let currentPostType = 'Post'; // Default type
+let communityPosts = [];
+
+function setPostType(type) {
+    currentPostType = type;
+    document.querySelectorAll('.type-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.innerText.includes(type)) btn.classList.add('active');
+    });
+    
+    // Update placeholder based on type
+    const textarea = document.getElementById('postContent');
+    if (type === 'Question') textarea.placeholder = "Ask a question to the community experts...";
+    else if (type === 'Alert') textarea.placeholder = "Report a pest outbreak, water issue, or weather alert...";
+    else if (type === 'Article') textarea.placeholder = "Write a detailed advisory or success story...";
+    else textarea.placeholder = "Share a harvest update or ask for advice...";
+}
+
+function handlePostMedia(event) {
+    const preview = document.getElementById('mediaPreview');
+    if (!preview) return;
+    preview.innerHTML = '';
+    const files = event.target.files;
+    Array.from(files).forEach(file => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const div = document.createElement('div');
+            div.className = 'preview-item glass-effect';
+            div.innerHTML = `<img src="${e.target.result}" style="width:100%; height:100px; object-fit:cover; border-radius:8px;">`;
+            preview.appendChild(div);
+        };
+        reader.readAsDataURL(file);
+    });
+}
 
 async function submitCommunityPost() {
   const content = document.getElementById('postContent').value.trim();
   const mediaInput = document.getElementById('postMedia');
-  const file = mediaInput?.files?.[0];
+  const files = mediaInput?.files;
 
-  if (!content && !file) {
-    showNotification('❌ Please add text or media before posting');
+  if (!content && (!files || files.length === 0)) {
+    showNotification('❌ Please add text or media before posting', 'error');
     return;
   }
 
-  const author = currentUser || 'Anonymous Farmer';
-  const postData = { 
-    content, 
-    author, 
-    authorId: null, // could be currentUser.uid if needed
-    time: new Date().toISOString() 
-  };
-
-  const handlePostSubmit = async (finalPostData) => {
-    try {
-      const baseUrl = getApiBaseUrl();
-      const response = await fetch(`${baseUrl}/api/posts`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-user-role': currentUserType || 'farmer' // Default role for testing
-        },
-        body: JSON.stringify(finalPostData)
-      });
-
-      if (!response.ok) throw new Error('Failed to save post to database');
+  try {
+      showNotification('🚀 Publishing to community...', 'info');
       
-      const savedPost = await response.json();
-      communityPosts.unshift(savedPost);
-      renderCommunityPosts();
-      clearPostDraft();
-      showNotification('✅ Post published successfully!');
-    } catch (err) {
-      console.error('Post submission error:', err);
-      showNotification('❌ Failed to publish post. Please check your backend connection.');
-    }
-  };
+      const uploadedMedia = [];
+      if (files && files.length > 0) {
+          for (let i = 0; i < Math.min(files.length, 5); i++) {
+              const file = files[i];
+              const storageRef = firebase.storage().ref();
+              const fileRef = storageRef.child(`community/${Date.now()}_${file.name}`);
+              await fileRef.put(file);
+              const url = await fileRef.getDownloadURL();
+              uploadedMedia.push({
+                  type: file.type.startsWith('image/') ? 'image' : 'video',
+                  url: url,
+                  mimeType: file.type
+              });
+          }
+      }
 
-  if (file) {
-    if (file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = async function (e) {
-        postData.media = { type: 'image', src: e.target.result };
-        await handlePostSubmit(postData);
+      // Role determination for post badge
+      const role = localStorage.getItem('userRole') || 'Farmer';
+      
+      const post = {
+          content: content,
+          type: currentPostType,
+          author: {
+              id: auth.currentUser?.uid || 'guest_' + Date.now(),
+              name: currentUser || 'Anonymous Farmer',
+              role: role,
+              verified: true,
+              avatar: '👨‍🌾'
+          },
+          media: uploadedMedia,
+          status: 'Active',
+          reactionCounts: { like: 0, helpful: 0, insightful: 0, celebrate: 0 },
+          totalReactions: 0,
+          commentsCount: 0,
+          comments: []
       };
-      reader.readAsDataURL(file);
-      return;
-    } else if (file.type.startsWith('video/')) {
-      const url = URL.createObjectURL(file);
-      postData.media = { type: 'video', src: url };
-      await handlePostSubmit(postData);
-      return;
-    }
-  }
 
-  // no media
-  await handlePostSubmit(postData);
+      if (window.addDocument) {
+          await window.addDocument('posts', post);
+          showNotification('✅ Post live! Thank you for sharing with the community.', 'success');
+          clearPostDraft();
+          fetchCommunityPostsFromFirestore();
+      }
+  } catch (err) {
+      console.error('Post submission failed:', err);
+      showNotification('❌ Failed to publish post: ' + err.message, 'error');
+  }
 }
 
 function clearPostDraft() {
@@ -2431,24 +2964,67 @@ function clearPostDraft() {
   if (preview) preview.innerHTML = '';
 }
 
-function toggleLike(postId) {
+async function toggleLike(postId) {
   const p = communityPosts.find(x => x.id === postId);
-  if (!p) return;
-  p.liked = !p.liked;
-  p.likes += p.liked ? 1 : -1;
-  renderCommunityPosts();
+  if (!p || !auth.currentUser) {
+      if (!auth.currentUser) showNotification('🔒 Please login to like posts');
+      return;
+  }
+  
+  const uid = auth.currentUser.uid;
+  const likedBy = p.likedBy || [];
+  const isLiked = likedBy.includes(uid);
+  
+  try {
+      const db = getFirestoreDb();
+      if (!db) return;
+      
+      if (isLiked) {
+          // Unlike
+          await db.collection('posts').doc(postId).update({
+              likes: firebase.firestore.FieldValue.increment(-1),
+              likedBy: firebase.firestore.FieldValue.arrayRemove(uid)
+          });
+      } else {
+          // Like
+          await db.collection('posts').doc(postId).update({
+              likes: firebase.firestore.FieldValue.increment(1),
+              likedBy: firebase.firestore.FieldValue.arrayUnion(uid)
+          });
+      }
+      
+      // Update local state and redraw
+      fetchCommunityPostsFromFirestore(); 
+  } catch (err) { console.error('Like toggle failed:', err); }
 }
 
-function addComment(postId) {
+async function addComment(postId) {
   const input = document.getElementById('commentInput_' + postId);
-  if (!input) return;
+  if (!input || !auth.currentUser) {
+      if (!auth.currentUser) showNotification('🔒 Please login to comment');
+      return;
+  }
   const text = input.value.trim();
   if (!text) return;
-  const p = communityPosts.find(x => x.id === postId);
-  if (!p) return;
-  p.comments.push({ text, time: new Date().toISOString(), author: currentUser || 'User' });
-  input.value = '';
-  renderCommunityPosts();
+
+  try {
+      const db = getFirestoreDb();
+      if (!db) return;
+
+      const newComment = {
+          text,
+          author: currentUser || 'User',
+          authorId: auth.currentUser.uid,
+          time: new Date().toISOString()
+      };
+
+      await db.collection('posts').doc(postId).update({
+          comments: firebase.firestore.FieldValue.arrayUnion(newComment)
+      });
+      
+      input.value = '';
+      fetchCommunityPostsFromFirestore();
+  } catch (err) { console.error('Comment failed:', err); }
 }
 
 function sharePost(postId) {
@@ -2469,33 +3045,74 @@ function renderCommunityPosts() {
   const feed = document.getElementById('communityFeed');
   if (!feed) return;
   const sort = document.getElementById('communitySort')?.value || 'new';
-  let posts = [...communityPosts];
-  if (sort === 'popular') posts.sort((a, b) => b.likes - a.likes);
-  else posts.sort((a, b) => new Date(b.time) - new Date(a.time));
+  
+  let currentPosts = [...communityPosts];
+  if (sort === 'popular') currentPosts.sort((a, b) => (b.totalReactions || 0) - (a.totalReactions || 0));
+  else currentPosts.sort((a, b) => new Date(b.createdAt || b.time) - new Date(a.createdAt || a.time));
 
-  feed.innerHTML = posts.map(p => {
-    const mediaHtml = p.media ? (p.media.type === 'image' ? `<div class="post-media"><img src="${p.media.src}" alt="post image"></div>` : `<div class="post-media"><video controls src="${p.media.src}"></video></div>`) : '';
-    const commentsHtml = p.comments.map(c => `<div class="comment"><strong>${c.author}</strong> ${c.text || c.text === 0 ? c.text : c.text}<span class="comment-time"> · ${formatTimeAgo(c.time)}</span></div>`).join('');
+  if (currentPosts.length === 0) {
+      feed.innerHTML = `
+        <div class="glass-effect" style="padding: 40px; text-align: center; border-radius: 20px;">
+            <div style="font-size: 40px; margin-bottom: 20px;">🌾</div>
+            <h3>No posts yet</h3>
+            <p>Be the first to share something with the community!</p>
+        </div>
+      `;
+      return;
+  }
+
+  feed.innerHTML = currentPosts.map((p, index) => {
+    // Media Rendering
+    let mediaHtml = '';
+    if (p.media && p.media.length > 0) {
+        mediaHtml = `<div class="post-media-grid" style="display: grid; gap: 4px; grid-template-columns: repeat(${Math.min(p.media.length, 2)}, 1fr); margin-bottom: 15px;">`;
+        p.media.forEach(m => {
+            if (m.type === 'image') mediaHtml += `<img src="${m.url}" style="width:100%; height:250px; object-fit:cover; border-radius:12px;" class="pulse-hover">`;
+            else mediaHtml += `<video controls src="${m.url}" style="width:100%; height:250px; object-fit:cover; border-radius:12px;"></video>`;
+        });
+        mediaHtml += `</div>`;
+    }
+
+    // Type Badge
+    const typeClass = `badge-${(p.type || 'Post').toLowerCase()}`;
+    const dateStr = formatTimeAgo(p.createdAt || p.time);
+
     return `
-      <div class="post-card card" id="${p.id}">
-        <div class="post-top">
-          <div class="post-author" onclick="openFarmerModal(null)"><div class="avatar">👨‍🌾</div><div><strong>${p.author}</strong><div class="small-text">${formatTimeAgo(p.time)}</div></div></div>
-          <button class="btn btn-sm" onclick="sharePost('${p.id}')">Share</button>
-        </div>
-        <div class="post-body">
-          <p>${escapeHtml(p.content)}</p>
-          ${mediaHtml}
-        </div>
-        <div class="post-actions">
-          <button class="btn" onclick="toggleLike('${p.id}')">${p.liked ? '💚' : '🤍'} Like (${p.likes})</button>
-          <button class="btn" onclick="document.getElementById('commentInput_${p.id}').focus()">💬 Comment (${p.comments.length})</button>
-        </div>
-        <div class="comments">
-          ${commentsHtml}
-          <div class="add-comment">
-            <input id="commentInput_${p.id}" placeholder="Write a comment...">
-            <button class="btn btn-primary" onclick="addComment('${p.id}')">Post</button>
+      <div class="post-card glass-effect animate-in" style="animation-delay: ${index * 100}ms;">
+        <div class="post-header">
+          <div class="author-info">
+            <div class="author-avatar">${p.author?.avatar || '👨‍🌾'}</div>
+            <div class="author-meta">
+              <h4>${p.author?.name || 'Anonymous'} ${p.author?.verified ? '<i class="fa-solid fa-circle-check" style="color:var(--primary); font-size:12px;"></i>' : ''}</h4>
+              <span>${p.author?.role || 'Farmer'} • ${dateStr}</span>
+            </div>
           </div>
+          <span class="post-type-badge ${typeClass}">${p.type || 'Post'}</span>
+        </div>
+        
+        <div class="post-content">
+          <p style="white-space: pre-wrap;">${escapeHtml(p.content || '')}</p>
+        </div>
+        
+        ${mediaHtml}
+        
+        <div class="post-actions">
+          <button class="action-btn" onclick="toggleLike('${p.id}')">
+            <i class="fa-regular fa-thumbs-up"></i> ${p.totalReactions || 0}
+          </button>
+          <button class="action-btn" onclick="document.getElementById('commentInput_${p.id}').focus()">
+            <i class="fa-regular fa-comment"></i> ${p.commentsCount || 0}
+          </button>
+          <button class="action-btn" onclick="sharePost('${p.id}')">
+            <i class="fa-solid fa-share-nodes"></i> Share
+          </button>
+        </div>
+
+        <div class="post-comments-section" style="padding: 15px; border-top: 1px solid var(--glass-border);">
+            <div class="add-comment-wrapper" style="display: flex; gap: 10px;">
+                <input id="commentInput_${p.id}" placeholder="Write a comment..." style="flex:1; background:var(--glass-bg); border:1px solid var(--glass-border); padding:8px 15px; border-radius:20px;">
+                <button class="btn btn-primary btn-small" onclick="addComment('${p.id}')">Post</button>
+            </div>
         </div>
       </div>
     `;
@@ -2544,10 +3161,20 @@ function openFarmerModal(farmerId) {
 function closeFarmerModal() { document.getElementById('farmerModal').classList.add('hidden'); }
 
 // initial sample posts
-(function initCommunity() {
+function initCommunity() {
   const sampleNames = ['Ramesh Kumar', 'Priya Singh', 'Anitha R.', 'Vikram Patel', 'Suresh Yadav', 'Latha N.', 'Kumaravel', 'Radha Devi', 'Manoj K.', 'Sunita M.'];
   const sampleComments = ['Great!', 'Nice work', 'Awesome!', 'Thanks for sharing', 'Very helpful', 'Looks good', 'Amazing!', 'How did you do this?', 'Could you share more?'];
-  const mediaImages = Array.from({ length: 15 }, (_, i) => `https://via.placeholder.com/600x400?text=Image+${i + 1}`);
+  // Use reliable Unsplash images for community posts
+  const mediaImages = [
+    'https://images.unsplash.com/photo-1560493676-04071c5f467b?w=600&h=400&fit=crop',
+    'https://images.unsplash.com/photo-1574943320219-553eb213f72d?w=600&h=400&fit=crop',
+    'https://images.unsplash.com/photo-1625246333195-78d9c38ad576?w=600&h=400&fit=crop',
+    'https://images.unsplash.com/photo-1464226184884-fa280b87c399?w=600&h=400&fit=crop',
+    'https://images.unsplash.com/photo-1586771107445-d3ca888129ff?w=600&h=400&fit=crop',
+    'https://images.unsplash.com/photo-1501004318641-b39e6451bec6?w=600&h=400&fit=crop',
+    'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?w=600&h=400&fit=crop',
+    'https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=600&h=400&fit=crop'
+  ];
   const mediaVideos = ['https://www.w3schools.com/html/mov_bbb.mp4'];
 
   function rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -2573,7 +3200,7 @@ function closeFarmerModal() { document.getElementById('farmerModal').classList.a
   if (members && typeof farmers !== 'undefined') {
     members.innerHTML = farmers.slice(0, 6).map(f => `<div class="member" onclick="openFarmerModal(${f.id})"><div class="avatar">${f.image}</div><div><strong>${f.name}</strong><div class="small-text">${f.location?.text || ''}</div></div></div>`).join('');
   }
-})();
+}
 
 function handleInsuranceEnquiry(planName) {
   showNotification(`📋 Checking eligibility for ${planName}...`);
@@ -2601,13 +3228,13 @@ function searchDiseases() {
 function proceedToCheckout() {
   // Check if user is logged in before proceeding to checkout
   if (!isLoggedIn) {
-    showNotification('🔒 Please login first to proceed to checkout.');
+    showNotification('🔒 Please login first to proceed to checkout.', 'warning');
     toggleLoginModal();
     return;
   }
 
   if (cart.length === 0) {
-    showNotification('❌ Your cart is empty');
+    showNotification('❌ Your cart is empty. Add items first.', 'error');
     return;
   }
 
@@ -2616,10 +3243,16 @@ function proceedToCheckout() {
     document.getElementById('cartModal').classList.add('hidden');
   } catch (e) { }
 
+  // Populate checkout summary
+  updateCheckoutDisplay();
+
   // Navigate to checkout
   showSection('checkout');
-  showNotification('🛒 Proceed to fill delivery address');
+  showNotification('🛒 Fill in your delivery address to complete the order', 'info');
 }
+
+// Alias for backward compatibility (cart button uses goToCheckout in some places)
+function goToCheckout() { proceedToCheckout(); }
 
 // Populate featured products on home page
 function loadFeaturedProducts() {
@@ -2676,15 +3309,7 @@ function loadMarketPrices() {
   pricesTableBody.innerHTML = html;
 }
 
-// Filter prices by crop and market
-function filterPrices() {
-  const crop = document.getElementById('cropSelect').value;
-  const market = document.getElementById('marketSelect').value;
-
-  if (crop !== 'All Crops' || market !== 'All Markets') {
-    showNotification(`🔍 Filtering prices for ${crop !== 'All Crops' ? crop : ''} ${market !== 'All Markets' ? 'in ' + market : ''}`);
-  }
-}
+// filterPrices is now defined above in the Market Prices section
 
 // ==================== REAL WEATHER SECTION ====================
 async function loadWeather() {
@@ -2926,1060 +3551,296 @@ document.querySelectorAll('a[href^="#"]').forEach(anchor => {
   });
 });
 
-// ==================== RESEND EMAIL API KEY ====================
-const RESEND_API_KEY = 're_BsZz1cxa_EgPJo4PXUJ4uqxkjLL9Fe26T';
-const RESEND_API_URL = 'https://api.resend.com/emails';
-
-// ==================== ADMIN PANEL FUNCTIONS ====================
-function showAdminPanel() {
-  // Check if user is admin
-  if (currentUserType !== 'admin') {
-    showNotification('❌ Access Denied! Only admins can access this panel.');
-    return;
-  }
-  showSection('adminPanel');
-  loadAdminDashboard();
-}
-
-function showAdminTab(tabName) {
-  // Hide all tabs
-  document.querySelectorAll('.admin-tab-content').forEach(tab => tab.classList.remove('active'));
-  document.querySelectorAll('.admin-tab-btn').forEach(btn => btn.classList.remove('active'));
-
-  // Show selected tab
-  const contentTab = document.getElementById(tabName + 'Tab');
-  if (contentTab) contentTab.classList.add('active');
-
-  // Mark button as active
-  const targetBtn = document.querySelector(`.admin-tab-btn[onclick*="'${tabName}'"]`);
-  if (targetBtn) targetBtn.classList.add('active');
-
-  // Load tab data
-  if (tabName === 'approvals') loadAdminActivity();
-  else if (tabName === 'products') loadAdminProducts();
-  else if (tabName === 'kyc') loadKYCRequests();
-  else if (tabName === 'sellers') loadSellerManagement();
-  else if (tabName === 'disputes') loadDisputes();
-  else if (tabName === 'analytics') loadAdminAnalytics();
-}
-
-function loadAdminDashboard() {
-  loadAdminAnalytics();
-  loadPendingApprovals();
-}
-
-function loadPendingApprovals() {
-  // Sample pending approvals
-  const pendingApprovals = [
-    {
-      id: 1,
-      name: 'Ramesh Kumar',
-      phone: '9123456789',
-      type: 'Farmer',
-      crops: ['Rice', 'Sugarcane'],
-      location: 'Chennai, TN',
-      joinDate: '2026-03-01',
-      documents: 'Aadhar, Land Certificate',
-      status: 'pending'
-    },
-    {
-      id: 2,
-      name: 'Priya Singh',
-      phone: '9876543210',
-      type: 'Farmer',
-      crops: ['Vegetables', 'Organic'],
-      location: 'Bangalore, KA',
-      joinDate: '2026-02-28',
-      documents: 'PAN, Aadhar, Organic Certificate',
-      status: 'pending'
+// --- AUTHENTICATION HELPERS ---
+function toggleSignupRole(role) {
+    const farmerFields = document.getElementById('farmerExtraFields');
+    if (role === 'farmer') {
+        farmerFields.classList.remove('hidden');
+        farmerFields.style.display = 'block';
+    } else {
+        farmerFields.classList.add('hidden');
+        farmerFields.style.display = 'none';
     }
-  ];
-
-  const approvalsList = document.getElementById('pendingApprovalsList');
-  approvalsList.innerHTML = '';
-
-  pendingApprovals.forEach(approval => {
-    const card = document.createElement('div');
-    card.className = 'approval-card';
-    card.innerHTML = `
-      <div class="approval-header">
-        <h3>${approval.name}</h3>
-        <span class="approval-type">${approval.type}</span>
-      </div>
-      <div class="approval-details">
-        <p><strong>📱 Phone:</strong> ${approval.phone}</p>
-        <p><strong>🌾 Crops:</strong> ${approval.crops.join(', ')}</p>
-        <p><strong>📍 Location:</strong> ${approval.location}</p>
-        <p><strong>📄 Documents:</strong> ${approval.documents}</p>
-        <p><strong>📅 Applied:</strong> ${approval.joinDate}</p>
-      </div>
-      <div class="approval-actions">
-        <button class="btn btn-success" onclick="approveUser(${approval.id}, '${approval.name}', '${approval.phone}')">✅ Approve</button>
-        <button class="btn btn-danger" onclick="rejectUser(${approval.id}, '${approval.name}')">❌ Reject</button>
-        <button class="btn btn-secondary" onclick="requestMoreInfo(${approval.id}, '${approval.name}')">❓ Request Info</button>
-      </div>
-    `;
-    approvalsList.appendChild(card);
-  });
 }
+// ==================== MEMBERSHIP & SUBSCRIPTION LOGIC ====================
 
-function loadKYCRequests() {
-  const kycList = document.getElementById('kycList');
-  kycList.innerHTML = `
-    <div class="kyc-card">
-      <h4>👤 Rajesh Patel</h4>
-      <p><strong>Aadhar:</strong> 1234 5678 9012 ✓ Verified</p>
-      <p><strong>PAN:</strong> ABCDE1234F - Pending</p>
-      <p><strong>Bank Account:</strong> ****1234 ✓ Verified</p>
-      <div style="margin-top: 15px;">
-        <button class="btn btn-success" onclick="approveKYC('Rajesh Patel')">✅ Approve KYC</button>
-        <button class="btn btn-secondary" onclick="requestKYCRevision('Rajesh Patel')">📝 Request Revision</button>
-      </div>
-    </div>
-    <div class="kyc-card">
-      <h4>👨‍🌾 Meera Sharma</h4>
-      <p><strong>Aadhar:</strong> 9876 5432 1098 - Pending Verification</p>
-      <p><strong>Farm Registration:</strong> FR-2026-001 ✓ Verified</p>
-      <p><strong>Documents:</strong> Aadhar copy uploaded</p>
-      <div style="margin-top: 15px;">
-        <button class="btn btn-primary" onclick="verifyDocument('Meera Sharma', 'Aadhar')">🔍 Verify Document</button>
-        <button class="btn btn-danger" onclick="rejectKYC('Meera Sharma')">❌ Reject</button>
-      </div>
-    </div>
-  `;
-}
+function updateUserMembershipUI(userData) {
+  if (currentUserType !== 'farmer') return;
 
-function loadSellerManagement() {
-  const sellersList = document.getElementById('sellersList');
-  sellersList.innerHTML = `
-    <table class="sellers-table-view">
-      <thead>
-        <tr>
-          <th>Seller Name</th>
-          <th>Status</th>
-          <th>Revenue</th>
-          <th>Orders</th>
-          <th>Rating</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Farmer Anand Kumar</td>
-          <td><span class="status-badge active">✓ Active</span></td>
-          <td>₹5,40,000</td>
-          <td>127</td>
-          <td>⭐ 4.8/5</td>
-          <td>
-            <button class="btn btn-small btn-secondary" onclick="manageSeller('Anand')">Manage</button>
-            <button class="btn btn-small btn-danger" onclick="suspendSeller('Anand')">Suspend</button>
-          </td>
-        </tr>
-        <tr>
-          <td>Farmer Priya Sharma</td>
-          <td><span class="status-badge active">✓ Active</span></td>
-          <td>₹2,30,000</td>
-          <td>89</td>
-          <td>⭐ 4.6/5</td>
-          <td>
-            <button class="btn btn-small btn-secondary" onclick="manageSeller('Priya')">Manage</button>
-            <button class="btn btn-small btn-danger" onclick="suspendSeller('Priya')">Suspend</button>
-          </td>
-        </tr>
-        <tr>
-          <td>Farmer Rajesh Patel</td>
-          <td><span class="status-badge inactive">⊘ Inactive</span></td>
-          <td>₹1,10,000</td>
-          <td>45</td>
-          <td>⭐ 4.2/5</td>
-          <td>
-            <button class="btn btn-small btn-primary" onclick="activateSeller('Rajesh')">Activate</button>
-            <button class="btn btn-small btn-secondary" onclick="manageSeller('Rajesh')">Manage</button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  `;
-}
+  const membershipId = userData.membershipId || 'PENDING';
+  const joinDate = userData.membershipStart ? new Date(userData.membershipStart.seconds * 1000).toLocaleDateString() : 'N/A';
+  const totalSales = userData.totalSales || 0;
+  const isVerified = userData.verified || false;
 
-function loadDisputes() {
-  const disputesList = document.getElementById('disputesList');
-  disputesList.innerHTML = `
-    <div class="dispute-card">
-      <h4>⚖️ Order Dispute - ORD-2026-001</h4>
-      <p><strong>Buyer:</strong> Rajesh Kumar | <strong>Seller:</strong> Anand Farms</p>
-      <p><strong>Issue:</strong> Quality mismatch - Rice contains broken grains</p>
-      <p><strong>Filed:</strong> 2026-03-01</p>
-      <p><strong>Status:</strong> <span style="color: #ff9800;">🟡 Pending Review</span></p>
-      <div style="margin-top: 10px;">
-        <button class="btn btn-primary" onclick="resolveDispute('ORD-2026-001', 'refund')">💰 Refund</button>
-        <button class="btn btn-secondary" onclick="resolveDispute('ORD-2026-001', 'resend')">🔄 Resend</button>
-        <button class="btn btn-success" onclick="resolveDispute('ORD-2026-001', 'partial')">⚡ Partial Refund</button>
-      </div>
-    </div>
-    <div class="dispute-card">
-      <h4>⚖️ Payment Dispute - PAY-2026-005</h4>
-      <p><strong>Seller:</strong> Priya Organic Farm</p>
-      <p><strong>Issue:</strong> Payment not received for completed order</p>
-      <p><strong>Amount:</strong> ₹8,500</p>
-      <p><strong>Status:</strong> <span style="color: #ff9800;">🟡 Under Investigation</span></p>
-      <div style="margin-top: 10px;">
-        <button class="btn btn-success" onclick="processPayment('PAY-2026-005')">✅ Process Payment</button>
-        <button class="btn btn-danger" onclick="rejectDispute('PAY-2026-005')">❌ Reject Claim</button>
-      </div>
-    </div>
-  `;
-}
+  // Update text displays
+  const idEl = document.getElementById('displayMembershipId');
+  if (idEl) idEl.textContent = membershipId;
 
-function loadAdminAnalytics() {
-  document.getElementById('totalFarmers').textContent = '342';
-  document.getElementById('totalBuyers').textContent = '1,256';
-  document.getElementById('totalOrders').textContent = '5,834';
-  document.getElementById('totalRevenue').textContent = '₹48,50,000';
-}
+  const joinEl = document.getElementById('displayJoinDate');
+  if (joinEl) joinEl.textContent = joinDate;
 
-function approveUser(userId, name, phone) {
-  showNotification(`✅ Approval processing for ${name}...`);
+  // Sales progress tracking
+  const salesProgress = document.getElementById('salesProgress');
+  const subscriptionText = document.getElementById('subscriptionText');
 
-  // Send approval email
-  sendResendEmail(
-    phone + '@farmer.com', // Placeholder - use actual email
-    `Welcome to FarmerHub - Account Approved! 🎉`,
-    `Dear ${name},\n\nYour FarmerHub account has been approved! You can now start listing and selling your agricultural products.\n\n✅ Your profile is verified\n✅ You can accept payments via Razorpay\n\nStart selling now!\n\nBest Regards,\nFarmerHub Team`
-  );
+  if (salesProgress && subscriptionText) {
+    const limit = 1000000;
+    const percentage = Math.min((totalSales / limit) * 100, 100);
+    salesProgress.style.width = `${percentage}%`;
+    subscriptionText.textContent = `Progress: ₹${totalSales.toLocaleString()} / ₹10,00,000 sales`;
 
-  setTimeout(() => {
-    showNotification(`✅ ${name} has been approved and notified!`);
-  }, 1500);
-}
-
-function rejectUser(userId, name) {
-  showNotification(`❌ User ${name} has been rejected.`);
-}
-
-function requestMoreInfo(userId, name) {
-  showNotification(`❓ Information request sent to ${name}`);
-}
-
-function approveKYC(name) {
-  showNotification(`✅ KYC verification approved for ${name}!`);
-  sendResendEmail(
-    'farmer@example.com',
-    `KYC Verification Complete - ${name}`,
-    `Your KYC verification has been successfully completed. You can now process payments.`
-  );
-}
-
-function requestKYCRevision(name) {
-  showNotification(`📝 KYC revision requested from ${name}`);
-}
-
-function verifyDocument(name, docType) {
-  showNotification(`🔍 Verifying ${docType} for ${name}...`);
-}
-
-function rejectKYC(name) {
-  showNotification(`❌ KYC rejected for ${name}`);
-}
-
-function manageSeller(name) {
-  showNotification(`⚙️ Managing seller: ${name}`);
-}
-
-function suspendSeller(name) {
-  showNotification(`⏸️ Seller ${name} has been suspended`);
-}
-
-function activateSeller(name) {
-  showNotification(`✅ Seller ${name} has been activated`);
-}
-
-function resolveDispute(orderId, resolution) {
-  const msg = resolution === 'refund' ? 'Full Refund' : resolution === 'resend' ? 'Resend Product' : 'Partial Refund';
-  showNotification(`✅ Dispute ${orderId} resolved with ${msg}`);
-}
-
-function rejectDispute(payId) {
-  showNotification(`❌ Dispute claim ${payId} rejected`);
-}
-
-function processPayment(payId) {
-  showNotification(`✅ Payment ${payId} processed successfully`);
-}
-
-function searchKYC() {
-  const searchTerm = document.getElementById('kycSearch').value;
-  showNotification(`🔍 Searching KYC records for: ${searchTerm}`);
-}
-
-function filterSellers() {
-  const status = document.getElementById('sellerStatusFilter').value;
-  showNotification(`📊 Filtering sellers by status: ${status || 'All'}`);
-}
-
-// ==================== ENHANCED SELL FORM FUNCTIONS ====================
-let currentSellStep = 1;
-let sellFormData = {};
-
-function goToSellStep(step) {
-  // Validate current step before moving
-  if (step > currentSellStep && !validateSellStep(currentSellStep)) {
-    showNotification('❌ Please fill all required fields');
-    return;
-  }
-
-  // Save data from current step
-  saveSellStepData(currentSellStep);
-
-  // Hide all steps
-  document.querySelectorAll('.sell-step').forEach(s => s.classList.remove('active'));
-  document.querySelectorAll('.progress-step').forEach(p => p.classList.remove('active'));
-
-  // Show new step
-  const stepEl = document.getElementById('sellStep' + step);
-  if (stepEl) {
-    stepEl.classList.add('active');
-    document.getElementById('step' + step).classList.add('active');
-  }
-
-  // If moving to review step, populate review data
-  if (step === 4) {
-    populateReviewSection();
-  }
-
-  currentSellStep = step;
-  window.scrollTo(0, 0);
-}
-
-function validateSellStep(step) {
-  if (step === 1) {
-    const category = document.getElementById('productCategory').value;
-    const name = document.getElementById('productName').value;
-    const price = document.getElementById('productPrice').value;
-    return category && name && price;
-  } else if (step === 2) {
-    const grade = document.getElementById('productGrade').value;
-    const method = document.getElementById('farmingMethod').value;
-    const delivery = document.getElementById('deliveryType').value;
-    const location = document.getElementById('productLocation').value;
-    return grade && method && delivery && location;
-  } else if (step === 3) {
-    const fullName = document.getElementById('kycFullName').value;
-    const aadhar = document.getElementById('kycAadhar').value;
-    const account = document.getElementById('bankAccount').value;
-    const ifsc = document.getElementById('ifscCode').value;
-    return fullName && aadhar && account && ifsc;
-  }
-  return true;
-}
-
-function saveSellStepData(step) {
-  if (step === 1) {
-    sellFormData.category = document.getElementById('productCategory').value;
-    sellFormData.name = document.getElementById('productName').value;
-    sellFormData.price = document.getElementById('productPrice').value;
-    sellFormData.unit = document.getElementById('productUnit').value;
-    sellFormData.quantity = document.getElementById('productQuantity').value;
-    sellFormData.harvestDate = document.getElementById('harvestDate').value;
-    sellFormData.description = document.getElementById('productDescription').value;
-  } else if (step === 2) {
-    sellFormData.grade = document.getElementById('productGrade').value;
-    sellFormData.farmingMethod = document.getElementById('farmingMethod').value;
-    sellFormData.pesticide = document.getElementById('pesticideUsed').value;
-    sellFormData.certifications = document.getElementById('certifications').value;
-    sellFormData.storage = document.getElementById('storageCondition').value;
-    sellFormData.shelfLife = document.getElementById('shelfLife').value;
-    sellFormData.delivery = document.getElementById('deliveryType').value;
-    sellFormData.location = document.getElementById('productLocation').value;
-    sellFormData.deliveryRadius = document.getElementById('deliveryRadius').value;
-  } else if (step === 3) {
-    sellFormData.kycName = document.getElementById('kycFullName').value;
-    sellFormData.aadhar = document.getElementById('kycAadhar').value;
-    sellFormData.pan = document.getElementById('kycPAN').value;
-    sellFormData.farmReg = document.getElementById('kycFarmReg').value;
-    sellFormData.bankAccount = document.getElementById('bankAccount').value;
-    sellFormData.ifsc = document.getElementById('ifscCode').value;
-  }
-}
-
-function populateReviewSection() {
-  const productInfo = document.getElementById('reviewProductInfo');
-  const kycInfo = document.getElementById('reviewKycInfo');
-
-  productInfo.innerHTML = `
-    <p><strong>📦 Product:</strong> ${sellFormData.name}</p>
-    <p><strong>🏷️ Price:</strong> ₹${sellFormData.price} per ${sellFormData.unit}</p>
-    <p><strong>📊 Quantity:</strong> ${sellFormData.quantity} ${sellFormData.unit}</p>
-    <p><strong>🌾 Farming Method:</strong> ${sellFormData.farmingMethod}</p>
-    <p><strong>⭐ Grade:</strong> ${sellFormData.grade}</p>
-    <p><strong>📍 Location:</strong> ${sellFormData.location}</p>
-    <p><strong>🚚 Delivery:</strong> ${sellFormData.delivery}</p>
-  `;
-
-  kycInfo.innerHTML = `
-    <p><strong>👤 Name:</strong> ${sellFormData.kycName}</p>
-    <p><strong>🆔 Aadhar:</strong> ****${sellFormData.aadhar.slice(-4)}</p>
-    <p><strong>🏦 Bank Account:</strong> ****${sellFormData.bankAccount.slice(-4)}</p>
-    <p><strong>✅ Status:</strong> KYC Submitted for Verification</p>
-  `;
-}
-
-function updateDynamicFields() {
-  const category = document.getElementById('productCategory').value;
-  // Could add category-specific fields here in future
-}
-
-function submitEnhancedSellForm(event) {
-  event.preventDefault();
-
-  saveSellStepData(3);
-
-  // Save to database/Firebase
-  const listingData = {
-    seller: currentUser,
-    phone: currentUserPhone,
-    ...sellFormData,
-    status: 'pending_approval',
-    createdAt: new Date().toISOString(),
-    id: 'LST-' + Math.random().toString(36).substr(2, 9).toUpperCase()
-  };
-
-  showNotification('📤 Submitting your product listing...');
-
-  // Simulate upload
-  setTimeout(() => {
-    showNotification(`✅ Listing submitted! ID: ${listingData.id}\n\n🔍 Our team will verify within 24 hours.\n📱 You'll receive SMS confirmation.`);
-
-    // Send email notification
-    sendResendEmail(
-      currentUser + '@farmer.com',
-      '✅ Product Listing Submitted - FarmerHub',
-      `Dear ${currentUser},\n\nYour product "${sellFormData.name}" has been submitted for approval.\n\nListing ID: ${listingData.id}\n\nWe will verify your details and notify you within 24 hours.\n\nBest Regards,\nFarmerHub Team`
-    );
-
-    // Reset form
-    event.target.reset();
-    currentSellStep = 1;
-    goToSellStep(1);
-    showSection('dashboard');
-  }, 1500);
-}
-
-// ==================== RAZORPAY PAYMENT INTEGRATION ====================
-function initializeRazorpay(orderId, amount, email, phone) {
-  const options = {
-    key: 'rzp_test_iKpjTfVp9nO5xQ', // Test Key - Always use test keys for development
-    amount: amount * 100, // Amount in paise
-    currency: 'INR',
-    name: 'FarmerHub Marketplace',
-    description: `Order ${orderId}`,
-    image: 'https://cdn-icons-png.flaticon.com/512/2972/2972130.png',
-    prefill: {
-      name: currentUser || 'Valued Customer',
-      email: email || 'customer@example.com',
-      contact: phone || '9999999999'
-    },
-    notes: {
-      address: document.getElementById('address')?.value || 'Not provided'
-    },
-    theme: {
-      color: '#2e7d32'
-    },
-    handler: function (response) {
-      handleRazorpaySuccess(response, orderId, amount);
-    },
-    modal: {
-      ondismiss: function () {
-        showNotification('⚠️ Payment modal closed.');
-      }
+    if (totalSales >= limit && !userData.subscriptionActive) {
+      document.getElementById('upgradeBtn')?.classList.add('pulse');
+      showSubscriptionModal();
     }
-  };
-
-  const rzp = new Razorpay(options);
-  rzp.open();
-}
-
-
-function handleRazorpaySuccess(response, orderId, amount) {
-  showNotification(`✅ Payment successful!\n\nTransaction ID: ${response.razorpay_payment_id}\nOrder: ${orderId}`);
-
-  // Send email receipt
-  sendResendEmail(
-    currentUser + '@example.com',
-    `✅ Payment Confirmed - Order ${orderId}`,
-    `Your payment of ₹${amount} has been successfully processed.\n\nPayment ID: ${response.razorpay_payment_id}\n\nYour order will be dispatched soon.`
-  );
-
-  // Update order status in database
-  updateOrderStatus(orderId, 'paid', response.razorpay_payment_id);
-
-  // Show confirmation
-  setTimeout(() => {
-    showSection('confirmation');
-  }, 2000);
-}
-
-function proceedToPaymentWithRazorpay() {
-  const paymentMethodSelect = document.querySelector('input[name="payment"]:checked');
-  const paymentMethod = paymentMethodSelect ? paymentMethodSelect.value : 'razorpay';
-
-  if (paymentMethod !== 'razorpay') {
-    proceedToPayment(); // Fallback to original payment method
-    return;
   }
 
-  // Get order amount
-  let total = 0;
-  if(typeof cart !== 'undefined') {
-    cart.forEach(item => {
-      total += item.price * item.quantity;
-    });
-    total += 50; // Delivery charge
-  } else {
-    total = document.getElementById('checkoutTotal')?.textContent.replace('₹', '') || 100;
+  // Card preview update
+  const cardName = document.getElementById('cardFarmerName');
+  if (cardName) cardName.textContent = userData.name || currentUser;
+
+  const cardId = document.getElementById('cardFarmerId');
+  if (cardId) cardId.textContent = membershipId;
+
+  const statusBadge = document.getElementById('membershipStatusBadge');
+  if (statusBadge) {
+    statusBadge.textContent = isVerified ? 'ACTIVE' : 'PENDING APPROVAL';
+    statusBadge.className = `tag ${isVerified ? 'status-active' : 'status-pending'}`;
   }
 
-  // Generate order ID
-  const orderId = 'ORD-' + Math.random().toString(36).substr(2, 9).toUpperCase();
-
-  // Initialize Razorpay
-  initializeRazorpay(orderId, total, document.getElementById('email')?.value, document.getElementById('phone')?.value);
+  checkMembershipLimits(userData);
 }
 
-function proceedToPayment() {
-  showNotification('💳 Processing cash/manual payment...');
-  setTimeout(() => {
-    showSection('confirmation');
-  }, 1500);
+function checkMembershipLimits(userData) {
+  if (userData.subscriptionActive) return;
+
+  const totalSales = userData.totalSales || 0;
+  const limit = 1000000;
+
+  // Notify if nearing 80% limit
+  if (totalSales >= limit * 0.8 && totalSales < limit) {
+    showNotification('⚠️ Alert: You have reached 80% of your free sales limit. Upgrade soon to avoid interruption.', 'info');
+  } else if (totalSales >= limit) {
+    showNotification('🚫 Free limit reached. Please upgrade to continue selling.', 'error');
+  }
 }
 
+function showSubscriptionModal() {
+  const modal = document.getElementById('subscriptionModal');
+  if (modal) modal.classList.remove('hidden');
+}
 
-// ==================== EMAIL API INTEGRATION (BACKEND) ====================
-async function sendBackendEmail(toEmail, subject, htmlBody) {
+function closeMembershipModal() {
+  const modal = document.getElementById('membershipCardModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function closeSubscriptionModal() {
+  const modal = document.getElementById('subscriptionModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function viewFullMembershipCard() {
+  const modal = document.getElementById('membershipCardModal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    renderFullCard();
+  }
+}
+
+function renderFullCard() {
+  const container = document.getElementById('fullCardContainer');
+  if (!container) return;
+
+  // Clone the mini card from dashboard for the modal
+  // We search for the membership-card inside the dashboard-grid or membership-section
+  const sourceCard = document.querySelector('.membership-grid .membership-card');
+  if (!sourceCard) return;
+
+  const miniCard = sourceCard.cloneNode(true);
+  miniCard.style.transform = 'scale(1)';
+  miniCard.id = 'actualMembershipCard';
+  container.innerHTML = '';
+  container.appendChild(miniCard);
+}
+
+async function downloadMembershipCard() {
+  const card = document.getElementById('actualMembershipCard');
+  if (!card) return;
+
   try {
-    // Detect environment: Use localhost only if we are browsing localhost
-    const baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') 
-      ? 'http://localhost:3000' 
-      : ''; // In production, assume same origin (requires a proxy or publicly hosted backend)
-
-    const response = await fetch(`${baseUrl}/api/send-email`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        to: toEmail,
-        subject: subject,
-        html: htmlBody
-      })
+    showNotification('🖼️ Generating image...');
+    const canvas = await html2canvas(card, {
+      scale: 2,
+      backgroundColor: null,
+      logging: false,
+      useCORS: true
     });
-    return await response.json();
+
+    const link = document.createElement('a');
+    link.download = `Farmer_Membership_${currentUser}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    showNotification('✅ Card downloaded successfully!');
   } catch (err) {
-    console.warn('Backend email failed - making sure server.js is running:', err);
+    console.error('Download failed:', err);
+    showNotification('❌ Failed to generate image', 'error');
   }
 }
 
-async function sendResendEmail(toEmail, subject, htmlBody) {
-  // Use our secure backend instead of direct API call
-  return await sendBackendEmail(toEmail, subject, htmlBody);
+function shareMembershipCard() {
+  showNotification('📤 Share functionality ready! (Simulated)');
 }
 
-// ==================== ADMIN INITIALIZATION ====================
-function showAdminPanelNavItem() {
-  if (currentUserType === 'admin') {
-    const adminNav = document.getElementById('navAdminPanel');
-    if (adminNav) adminNav.style.display = 'inline-block';
-  }
-}
-/* ====================== ROLE-BASED ROUTING & HERO ======================
-   openLoginWithRole() — called from hero CTA buttons
-   After login, routes users to the right section based on their role
-   ===================================================================== */
-
-// Pre-select a role from the hero landing and open login modal
-function openLoginWithRole(role) {
-  // Store intended role so we can pre-select it in the modal
-  window._intendedRole = role;
-  // Open the login modal
-  if (typeof toggleLoginOrShowProfile === 'function') {
-    toggleLoginOrShowProfile();
-  } else if (typeof openLoginModal === 'function') {
-    openLoginModal();
-  } else {
-    // Fallback: click login button
-    const btn = document.getElementById('loginBtn');
-    if (btn) btn.click();
-  }
-
-  // After modal opens, click the right role button
-  setTimeout(() => {
-    const roleMap = { farmer: 'farmer', buyer: 'buyer', admin: 'admin' };
-    const btns = document.querySelectorAll('.user-type-btn');
-    btns.forEach(btn => {
-      if (btn.textContent.toLowerCase().includes(roleMap[role])) {
-        btn.click();
-      }
-    });
-    // Also try buttons with data-role or id matching
-    const roleBtn = document.getElementById('roleBtn' + role.charAt(0).toUpperCase() + role.slice(1))
-      || document.querySelector(`[data-role="${role}"]`);
-    if (roleBtn) roleBtn.click();
-  }, 300);
+function openSubscriptionModal() {
+  showSubscriptionModal();
 }
 
-// Hide hero section once user logs in; show role-specific welcome + redirect
-function handleRoleBasedRedirect(userRole) {
-  // Hide the hero landing once logged in
-  const hero = document.getElementById('heroLanding');
-  const featStrip = document.querySelector('.features-strip');
-  if (hero) hero.style.display = 'none';
-  if (featStrip) featStrip.style.display = 'none';
-
-  // Show role-based welcome banner in home section
-  const greetingEl = document.getElementById('userGreeting');
-  if (greetingEl) greetingEl.classList.remove('hidden');
-
-  // Route to the right section
-  const role = (userRole || '').toLowerCase();
-  if (role === 'farmer') {
-    showSection('dashboard');
-  } else if (role === 'buyer') {
-    showSection('buy');
-  } else if (role === 'admin') {
-    if (typeof showAdminPanel === 'function') showAdminPanel();
-    else showSection('adminPanel');
-  } else {
-    showSection('home');
-  }
+async function paySubscription() {
+  initiateRazorpayPayment(399, {
+    name: currentUser,
+    email: auth.currentUser?.email || '',
+    contact: currentUserPhone || '',
+    target: 'subscription'
+  }, 'upi');
 }
 
-// Patch: after login, inject role-based redirect
-(function patchLoginSuccess() {
-  const originalOnAuthChange = window.onAuthStateChanged;
-  const auth = window.firebaseAuth;
-  if (!auth) return;
-
-  // Listen for the first auth state change after page loads
-  auth.onAuthStateChanged(function (user) {
-    if (user) {
-      window.isLoggedIn = true;
-      // Also update local state
-      if (typeof isLoggedIn !== 'undefined') isLoggedIn = true;
-
-      // Update UI
-      if (typeof updateLoginButton === 'function') updateLoginButton();
-
-      // Retrieve userRole from Firestore if possible
-      const db = window.firebaseDb;
-      if (db) {
-        db.collection('users').doc(user.uid).get().then(doc => {
-          if (doc.exists) {
-            const role = doc.data().role || doc.data().userType || '';
-            if (role) {
-              window.currentUserType = role;
-              handleRoleBasedRedirect(role);
-            }
-          }
-        }).catch(() => { });
-      }
-    } else {
-      // Not logged in - ensure home section shows hero
-      if (window.showSection) showSection('home');
-    }
-  });
-})();
-
-/* ====================== DASHBOARD VISUALIZATIONS ====================== */
-
-function initDashboardCharts() {
-  const revenueCtx = document.getElementById('revenueChart');
-  const categoryCtx = document.getElementById('categoryChart');
-  const demandCtx = document.getElementById('demandChart');
-
-  if (!revenueCtx || !categoryCtx || !demandCtx) return;
-
-  // Revenue Trend Chart
-  new Chart(revenueCtx, {
-    type: 'line',
-    data: {
-      labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
-      datasets: [{
-        label: 'Revenue (₹)',
-        data: [12000, 19000, 15000, 25000, 22000, 30000],
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.1)',
-        tension: 0.4,
-        fill: true,
-        pointBackgroundColor: '#10b981',
-        pointBorderColor: '#fff',
-        pointHoverRadius: 6
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: { legend: { display: false } },
-      scales: {
-        y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.05)' } },
-        x: { grid: { display: false } }
-      }
-    }
-  });
-
-  // Category Distribution Chart
-  new Chart(categoryCtx, {
-    type: 'doughnut',
-    data: {
-      labels: ['Seeds', 'Fertilizers', 'Equipment', 'Feed'],
-      datasets: [{
-        data: [35, 25, 20, 20],
-        backgroundColor: ['#10b981', '#fbbf24', '#3b82f6', '#f43f5e'],
-        borderWidth: 0,
-        hoverOffset: 10
-      }]
-    },
-    options: {
-      responsive: true,
-      cutout: '70%',
-      plugins: {
-        legend: { position: 'bottom', labels: { boxWidth: 12, padding: 15 } }
-      }
-    }
-  });
-
-  // Regional Demand Impact
-  new Chart(demandCtx, {
-    type: 'bar',
-    data: {
-      labels: ['Tamil Nadu', 'Karnataka', 'Maharashtra', 'Punjab', 'UP', 'Kerala'],
-      datasets: [{
-        label: 'Demand level',
-        data: [85, 72, 90, 65, 80, 55],
-        backgroundColor: '#10b981',
-        borderRadius: 8,
-        barThickness: 20
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: { legend: { display: false } },
-      scales: {
-        y: { beginAtZero: true, max: 100, grid: { color: 'rgba(0,0,0,0.05)' } },
-        x: { grid: { display: false } }
-      }
-    }
-  });
-}
-
-// Ensure charts init when dashboard is shown
-const originalShowSection = window.showSection;
-window.showSection = function (id) {
-  if (typeof originalShowSection === 'function') {
-    originalShowSection(id);
-  }
-  if (id === 'dashboard') {
-    setTimeout(initDashboardCharts, 100);
-  }
-};
-
-// ==================== REMOVED ID CARD LOGIC ====================
-
-// ==================== FIRESTORE PRODUCT SYNC ====================
-async function submitEnhancedSellForm(event) {
-  event.preventDefault();
-  
-  if (!isLoggedIn || currentUserType !== 'farmer') {
-    showNotification('❌ Only logged-in farmers can list products.');
-    return;
-  }
-
-  showNotification('🔄 Listing your product on FarmerHub...');
-  
-  const productData = {
-    name: document.getElementById('productName').value,
-    category: document.getElementById('productCategory').value,
-    price: parseFloat(document.getElementById('productPrice').value),
-    unit: document.getElementById('productUnit').value,
-    quantity: parseFloat(document.getElementById('productQuantity').value),
-    harvestDate: document.getElementById('harvestDate').value,
-    description: document.getElementById('productDescription').value,
-    sellerName: currentUser,
-    sellerId: firebase.auth().currentUser?.uid,
-    timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-    status: 'pending', // Pending admin approval
-    rating: 5.0,
-    reviews: 0,
-    image: '🌱' // Default if no image uploaded
-  };
-
+async function updateSubscriptionStatus() {
   try {
-    const docRef = await window.firebaseDb.collection('market_products').add(productData);
-    showNotification('✅ Product listed successfully! Awaiting Admin approval.');
-    
-    // Update admin log
-    updateAdminActivity('PRODUCT_LISTING', currentUser, `listed a new product: ${productData.name}`);
-    
-    // Reset form and return to home
-    event.target.reset();
-    showSection('home');
-  } catch (error) {
-    console.error('Firestore Error:', error);
-    showNotification('❌ Failed to list product: ' + error.message);
-  }
-}
+    const db = getFirestoreDb();
+    if (!db || !auth.currentUser) return;
 
-async function loadMarketProducts() {
-  const productsList = document.getElementById('productsList');
-  if (!productsList) return;
-
-  productsList.innerHTML = '<div class="loading-state">Loading fresh products...</div>';
-
-  try {
-    // Buyers see only approved products
-    const query = window.firebaseDb.collection('market_products')
-      .where('status', '==', 'approved');
-      
-    const snapshot = await query.get();
-    
-    if (snapshot.empty) {
-      productsList.innerHTML = '<div class="empty-state">No products currently available in your region.</div>';
-      return;
-    }
-
-    productsList.innerHTML = '';
-    snapshot.forEach(doc => {
-      const product = doc.data();
-      const productCard = document.createElement('div');
-      productCard.className = 'product-card';
-      productCard.innerHTML = `
-        <div class="product-img-placeholder">
-          ${product.image || '🌱'}
-        </div>
-        <div class="product-info">
-          <span class="category-badge">${product.category}</span>
-          <h3>${product.name}</h3>
-          <p class="seller-name">👨‍🌾 Seller: ${product.sellerName}</p>
-          <p class="product-price">₹${product.price} / ${product.unit}</p>
-          <button class="btn btn-primary" onclick="addToCart(${product.id || 0}, '${product.name}', ${product.price})">🛒 Add to Cart</button>
-        </div>
-      `;
-      productsList.appendChild(productCard);
-    });
-  } catch (error) {
-     console.error('Load Products error:', error);
-     productsList.innerHTML = 'Error loading products.';
-  }
-}
-
-async function loadAdminProducts() {
-  const tableContainer = document.getElementById('adminProductsList'); 
-  if (!tableContainer) return;
-
-  tableContainer.innerHTML = '<h3>Real-time Product Queue</h3>';
-
-  try {
-    const snapshot = await window.firebaseDb.collection('market_products').get();
-    
-    let html = `
-      <table class="admin-table" style="width:100%; border-collapse:collapse; margin-top:20px;">
-        <thead>
-          <tr style="background:#f4f4f4; text-align:left;">
-            <th style="padding:12px;">Product</th>
-            <th style="padding:12px;">Seller</th>
-            <th style="padding:12px;">Price</th>
-            <th style="padding:12px;">Status</th>
-            <th style="padding:12px;">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-    `;
-
-    snapshot.forEach(doc => {
-      const p = doc.data();
-      const id = doc.id;
-      html += `
-        <tr style="border-bottom: 1px solid #eee;">
-          <td style="padding:12px;">${p.name}</td>
-          <td style="padding:12px;">${p.sellerName}</td>
-          <td style="padding:12px;">₹${p.price}</td>
-          <td style="padding:12px;">
-            <span class="status-badge ${p.status}">${p.status.toUpperCase()}</span>
-          </td>
-          <td style="padding:12px;">
-            ${p.status === 'pending' ? `<button class="btn btn-small" onclick="moderateProduct('${id}', 'approved')" style="background:#2e7d32; color:white;">Approve</button>` : ''}
-            <button class="btn btn-small" onclick="moderateProduct('${id}', 'deleted')" style="background:#d32f2f; color:white;">Delete</button>
-          </td>
-        </tr>
-      `;
+    await db.collection('users').doc(auth.currentUser.uid).update({
+      subscriptionActive: true,
+      subscriptionExpiry: firebase.firestore.Timestamp.fromDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
+      membershipStatus: 'Active'
     });
 
-    html += '</tbody></table>';
-    tableContainer.innerHTML += html;
-
-  } catch (error) {
-    console.error('Admin Load error:', error);
-  }
-}
-
-async function moderateProduct(productId, newStatus) {
-  try {
-    if (newStatus === 'deleted') {
-      await window.firebaseDb.collection('market_products').doc(productId).delete();
-      showNotification('🗑️ Product removed.');
-    } else {
-      await window.firebaseDb.collection('market_products').doc(productId).update({ status: newStatus });
-      showNotification('✅ Product ' + newStatus);
+    showNotification('🎉 Subscription activated! Welcome to Premium.');
+    if (document.getElementById('subscriptionModal')) {
+      document.getElementById('subscriptionModal').classList.add('hidden');
     }
-    loadAdminProducts();
-    updateAdminActivity('MODERATION', currentUser, `${newStatus} product ${productId}`);
-  } catch (error) {
-    showNotification('❌ Moderation failed.');
+    // Refresh UI
+    setTimeout(() => location.reload(), 1500);
+  } catch (err) {
+    console.error('Failed to update subscription:', err);
   }
 }
 
-// ==================== ADMIN ACTIVITY LOG ====================
-function updateAdminActivity(type, user, action) {
-  const activity = JSON.parse(localStorage.getItem('adminActivity') || '[]');
-  activity.unshift({
-    timestamp: new Date().toLocaleString(),
-    type: type,
-    user: user,
-    action: action
-  });
-  localStorage.setItem('adminActivity', JSON.stringify(activity.slice(0, 50)));
-}
+// ==================== ADMIN LOGIC ====================
 
-function loadAdminActivity() {
-  const list = document.getElementById('pendingApprovalsList');
-  const activity = JSON.parse(localStorage.getItem('adminActivity') || '[]');
-  
-  if (list && activity.length > 0) {
-    list.innerHTML = activity.map(item => `
-      <div class="activity-card" style="background:white; padding:15px; border-radius:12px; margin-bottom:12px; border-left:5px solid #2e7d32; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-        <div style="display:flex; justify-content:space-between; margin-bottom: 8px;">
-          <span style="font-weight: bold; color: #2e7d32; text-transform: uppercase; font-size: 0.7rem; letter-spacing: 1px;">${item.type} ACTIVITY</span>
-          <small style="color: #666;">${item.timestamp}</small>
-        </div>
-        <div style="font-size: 0.95rem;">
-          <strong>${item.user}</strong> ${item.action}
-        </div>
-      </div>
-    `).join('');
+async function approveFarmer(uid) {
+  try {
+    const db = getFirestoreDb();
+    if (!db) return;
+
+    const membershipId = `FH-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    await db.collection('users').doc(uid).update({
+      verified: true,
+      membershipId: membershipId,
+      membershipStatus: 'Active',
+      membershipStart: firebase.firestore.FieldValue.serverTimestamp(),
+      totalSales: 0
+    });
+
+    showNotification(`✅ Farmer approved! ID: ${membershipId}`);
+    loadPendingFarmers(); // Refresh list
+  } catch (err) {
+    console.error('Approval failed:', err);
+    showNotification('❌ Approval failed', 'error');
   }
 }
 
-// Patch existing showAdminPanel to load activity
-const oldShowAdminPanel = window.showAdminPanel;
-window.showAdminPanel = function() {
-  if (typeof oldShowAdminPanel === 'function') oldShowAdminPanel();
-  else showSection('adminPanel');
-  setTimeout(loadAdminActivity, 100);
-};
+async function loadPendingFarmers() {
+  try {
+    const db = getFirestoreDb();
+    if (!db) return;
 
-// Activity Recording Hooks
-function submitEnhancedSellForm(event) {
-  event.preventDefault();
-  
-  const formData = {
-    name: document.getElementById('productName').value,
-    category: document.getElementById('productCategory').value,
-    price: document.getElementById('productPrice').value,
-    unit: document.getElementById('productUnit').value,
-    quantity: document.getElementById('productQuantity').value,
-    harvestDate: document.getElementById('harvestDate').value,
-    description: document.getElementById('productDescription').value,
-    grade: document.getElementById('productGrade').value,
-    farmingMethod: document.getElementById('farmingMethod').value,
-    location: document.getElementById('productLocation').value,
-    images: selectedProductImages // This is the array we populated in previewProductImages
-  };
+    // Use onSnapshot for real-time updates in Admin panel
+    db.collection('users')
+      .where('userType', '==', 'farmer')
+      .where('verified', '==', false)
+      .onSnapshot(snapshot => {
+        const list = document.getElementById('pendingFarmersList');
+        if (!list) return;
 
-  showNotification('⏳ Submitting your listing with images...');
+        list.innerHTML = '';
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          const tr = document.createElement('tr');
+          tr.style.borderBottom = '1px solid #f5f5f5';
+          tr.innerHTML = `
+            <td style="padding: 12px;">${data.name}</td>
+            <td style="padding: 12px;">${data.location || 'N/A'}</td>
+            <td style="padding: 12px;">${data.crops || 'N/A'}</td>
+            <td style="padding: 12px;"><button class="btn btn-secondary btn-small">View Doc</button></td>
+            <td style="padding: 12px;">
+                <button class="btn btn-primary btn-small" onclick="approveFarmer('${doc.id}')">Approve</button>
+                <button class="btn btn-error btn-small">Reject</button>
+            </td>
+          `;
+          list.appendChild(tr);
+        });
 
-  // Mock submission success
-  setTimeout(() => {
-    updateAdminActivity('Listing', currentUser || 'Farmer', `submitted a new product listing: ${formData.name}`);
-    showNotification(`✅ Success! Your ${formData.name} is now live with ${formData.images.length} images.`);
-    
-    // Clear form and state
-    event.target.reset();
-    document.getElementById('imagePreviewContainer').innerHTML = '';
-    selectedProductImages = [];
-    
-    showSection('buy');
-    
-    // Record in user activity
-    logUserActivity('New Listing', `Added ${formData.name} to the marketplace`);
-  }, 2000);
-}
+        const pendingCount = document.getElementById('adminPendingApprovals');
+        if (pendingCount) pendingCount.textContent = snapshot.size;
 
-const originalOrderSuccess = handleRazorpaySuccess;
-handleRazorpaySuccess = function(response, orderId, amount) {
-  updateAdminActivity('Purchase', currentUser || 'Buyer', `successfully placed order ${orderId} for ₹${amount}`);
-  if (typeof originalOrderSuccess === 'function') originalOrderSuccess(response, orderId, amount);
-};
+        loadAdminStats(); // Refresh stats as well
+      }, err => {
+        console.error('Pending farmers listener error:', err);
+      });
 
-// ==================== USER INFERENCE LOG ====================
-function logUserActivity(activityType, details) {
-  if (!currentUser) return;
-  const userLogsKey = `userInference_${currentUser}`;
-  const logs = JSON.parse(localStorage.getItem(userLogsKey) || '[]');
-  logs.unshift({
-    timestamp: new Date().toLocaleString(),
-    type: activityType,
-    details: details
-  });
-  localStorage.setItem(userLogsKey, JSON.stringify(logs.slice(0, 20)));
-}
-
-function renderUserActivity() {
-  const container = document.querySelector('#dashboard .dashboard-grid');
-  if (!container || !currentUser) return;
-
-  const userLogsKey = `userInference_${currentUser}`;
-  const logs = JSON.parse(localStorage.getItem(userLogsKey) || '[]');
-  
-  // Find or create activity section
-  let activitySec = document.getElementById('userActivityLog');
-  if (!activitySec) {
-    activitySec = document.createElement('div');
-    activitySec.id = 'userActivityLog';
-    activitySec.style.cssText = 'grid-column: 1 / -1; background: white; padding: 20px; border-radius: 12px; margin-top: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);';
-    activitySec.innerHTML = '<h3>Personal Activity & AI Inferences</h3><div id="activityLogList"></div>';
-    container.parentNode.appendChild(activitySec);
-  }
-
-  const list = document.getElementById('activityLogList');
-  if (logs.length === 0) {
-    list.innerHTML = '<p style="color: #666; font-style: italic;">No recent inferences recorded.</p>';
-  } else {
-    list.innerHTML = logs.map(log => `
-      <div style="border-bottom: 1px solid #eee; padding: 10px 0;">
-        <small style="color: #2e7d32; font-weight: bold;">${log.timestamp}</small>
-        <p style="margin: 5px 0;"><strong>${log.type}:</strong> ${log.details}</p>
-      </div>
-    `).join('');
+    const totalCount = document.getElementById('adminTotalFarmers');
+    if (totalCount) {
+      db.collection('users').where('userType', '==', 'farmer').onSnapshot(allSnapshot => {
+        totalCount.textContent = allSnapshot.size;
+      }, err => console.error('Total farmers count listener error:', err));
+    }
+  } catch (err) {
+    console.error('Failed to set up pending farmers listener:', err);
   }
 }
 
-// Hook into search to log activity
-const originalPerformSearch = performSearch;
-performSearch = function() {
-  const query = document.getElementById('searchInput')?.value;
-  if(query) logUserActivity('Market Search', `Searched for "${query}"`);
-  if (typeof originalPerformSearch === 'function') originalPerformSearch();
-};
+async function loadAdminStats() {
+  try {
+    const db = getFirestoreDb();
+    if (!db) return;
 
-// Update dashboard display
-const newerShowSection = window.showSection;
-window.showSection = function(id) {
-  if (typeof newerShowSection === 'function') newerShowSection(id);
-  if (id === 'dashboard') {
-    setTimeout(() => {
-        renderUserActivity();
-        if (typeof renderUserActivityLog === 'function') renderUserActivityLog();
-    }, 200);
+    // Use onSnapshot for real-time counters
+    db.collection('users').where('userType', '==', 'farmer').onSnapshot(snapshot => {
+      let totalPlatformSales = 0;
+      let subscriptionCount = 0;
+
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        totalPlatformSales += (data.totalSales || 0);
+        if (data.subscriptionActive) {
+          subscriptionCount++;
+        }
+      });
+
+      const revEl = document.getElementById('adminTotalRevenue');
+      if (revEl) revEl.textContent = `₹${totalPlatformSales.toLocaleString()}`;
+
+      const subRevEl = document.getElementById('adminSubRevenue');
+      if (subRevEl) subRevEl.textContent = `₹${(subscriptionCount * 399).toLocaleString()}`;
+    }, err => {
+      console.error('Admin stats listener error:', err);
+    });
+
+  } catch (err) {
+    console.error('Failed to set up admin stats listener:', err);
   }
-};
+}
+
+async function syncSupabaseProfile(uid, userData) {
+  // Syncing logic (Supabase is secondary now)
+  if (typeof supabase === 'undefined' || !supabase) return;
+  try {
+    await supabase.from('profiles').upsert([{ id: uid, name: userData.name, user_type: userData.userType, updated_at: new Date().toISOString() }]);
+  } catch (e) { console.warn('Supabase profile sync skipped'); }
+}
 
 // ==================== MEMBERSHIP CARD GENERATION ====================
 
@@ -3988,10 +3849,16 @@ function viewFullMembershipCard() {
     const container = document.getElementById('fullCardContainer');
     if (!modal || !container) return;
 
-    // Use specific user data for the card
-    const name = currentUser || 'Farmer';
-    const id = document.getElementById('displayMembershipId')?.textContent || 'FH-2025-9999';
-    const expiry = document.getElementById('displayExpiryDate')?.textContent || '12/25';
+    // Use specific user data for the card - Try to get data from current user context
+    const user = auth.currentUser;
+    const name = currentUser || user?.displayName || 'Farmer';
+    const id = document.getElementById('displayMembershipId')?.textContent || 'PENDING';
+    const status = document.getElementById('membershipStatusText')?.textContent || 'Pending';
+    const expiry = document.getElementById('displayExpiryDate')?.textContent || '--/--';
+    
+    // Check if farmer is verified
+    const isVerified = status.toLowerCase().includes('active') || status.toLowerCase().includes('verified');
+    const photoURL = user?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=ffffff&color=2e7d32&bold=true`;
 
     // Build the Card HTML (Using the same classes from membership-card.css)
     const cardHtml = `
@@ -4001,14 +3868,15 @@ function viewFullMembershipCard() {
                 <div class="card-chip"></div>
             </div>
             <div class="card-body">
-                <div class="farmer-photo" style="width: 80px; height: 80px; border-radius: 12px; overflow: hidden; border: 2px solid white;">
-                    <img src="https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=ffffff&color=2e7d32&bold=true" alt="Photo" style="width:100%; height:100%; object-fit:cover;">
+                <div class="farmer-photo" style="width: 80px; height: 80px; border-radius: 12px; overflow: hidden; border: 2px solid white; background: white;">
+                    <img src="${photoURL}" alt="Photo" style="width:100%; height:100%; object-fit:cover;" crossOrigin="anonymous">
                 </div>
-                <div class="card-details" style="margin-left: 20px;">
-                    <h2 id="cardName" style="margin:0; font-size:1.1rem; text-transform:uppercase;">${name}</h2>
-                    <div class="farmer-id" id="cardId" style="font-family:monospace; font-size:0.9rem; opacity:0.9;">${id}</div>
+                <div class="card-details" style="margin-left: 20px; flex: 1;">
+                    <h2 id="cardName" style="margin:0; font-size:1.1rem; text-transform:uppercase; letter-spacing: 0.5px;">${name}</h2>
+                    <div class="farmer-id" id="cardId" style="font-family:monospace; font-size:0.9rem; opacity:0.9; margin-top: 4px;">${id}</div>
                     <div class="card-tags" style="display:flex; gap:5px; margin-top:8px;">
-                        <span class="tag status-active" style="background:#4caf50; padding:4px 10px; border-radius:20px; font-size:0.7rem;">VERIFIED</span>
+                        <span class="tag" style="background: rgba(255,255,255,0.2); padding: 4px 10px; border-radius: 20px; font-size: 0.7rem;">FARMER</span>
+                        <span class="tag status-active" style="background: ${isVerified ? '#4caf50' : '#ffa000'}; padding:4px 10px; border-radius:20px; font-size:0.7rem;">${isVerified ? 'VERIFIED' : 'PENDING'}</span>
                     </div>
                 </div>
             </div>
@@ -4018,7 +3886,7 @@ function viewFullMembershipCard() {
                     <strong id="cardExpiryDate">${expiry}</strong>
                 </div>
                 <div class="qr-placeholder" style="width: 50px; height: 50px; background: white; padding: 2px; border-radius: 4px;">
-                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=VERIFIED-FARMER-${encodeURIComponent(name)}" alt="QR" style="width:100%; height:100%;">
+                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=FARMERHUB-${id}-${encodeURIComponent(name)}" alt="QR" style="width:100%; height:100%;" crossOrigin="anonymous">
                 </div>
             </div>
         </div>
@@ -4029,14 +3897,14 @@ function viewFullMembershipCard() {
 }
 
 function closeMembershipModal() {
-    const modal = document.getElementById('membershipCardModal');
-    if (modal) modal.classList.add('hidden');
+    document.getElementById('membershipCardModal').classList.add('hidden');
 }
 
 async function downloadMembershipCard() {
     const card = document.getElementById('captureCard');
     if (!card) return;
 
+    // Find the button inside the modal
     const btn = document.querySelector('#membershipCardModal .btn-primary');
     const originalText = btn ? btn.innerHTML : 'Download Card';
     
@@ -4047,7 +3915,7 @@ async function downloadMembershipCard() {
 
     try {
         const canvas = await html2canvas(card, {
-            scale: 2,
+            scale: 2, // Higher quality for printing
             useCORS: true,
             allowTaint: true,
             backgroundColor: null
@@ -4075,61 +3943,24 @@ async function downloadMembershipCard() {
     }
 }
 
-// ==================== SUBSCRIPTION & MEMBERSHIP ====================
-function openSubscriptionModal() {
-  document.getElementById('subscriptionModal')?.classList.remove('hidden');
-}
-
-function closeSubscriptionModal() {
-  document.getElementById('subscriptionModal')?.classList.add('hidden');
-}
-
-async function paySubscription() {
+async function sendBackendEmail(toEmail, subject, htmlBody) {
   try {
-    showNotification('💳 Initializing subscription payment...');
-    const amount = 399;
-    if (typeof Razorpay === 'undefined') {
-        showNotification('❌ Payment failed: Razorpay not loaded.');
-        return;
-    }
-    const options = {
-      key: 'rzp_test_SKDZaZooYkaanf',
-      amount: amount * 100,
-      currency: 'INR',
-      name: 'FarmerHub Subscription',
-      description: 'Monthly Basic Farmer Plan',
-      handler: async function (response) {
-        showNotification('🎉 Subscription successful! Enjoy premium features.');
-        closeSubscriptionModal();
-        if (window.updateDocument && firebase.auth().currentUser) {
-          await window.updateDocument('users', firebase.auth().currentUser.uid, {
-            subscriptionStatus: 'active',
-            subscriptionPlan: 'Basic',
-            subscriptionDate: firebase.firestore.FieldValue.serverTimestamp()
-          });
-        }
+    const response = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
       },
-      prefill: {
-        email: firebase.auth().currentUser?.email || '',
-        contact: ''
-      },
-      theme: { color: '#2e7d32' }
-    };
-    const rzp = new Razorpay(options);
-    rzp.open();
+      body: JSON.stringify({
+        to: toEmail,
+        subject: subject,
+        html: htmlBody
+      })
+    });
+    return await response.json();
   } catch (err) {
-    console.error(err);
-    showNotification('❌ Payment failed to initiate.');
+    console.warn('Backend email failed:', err);
   }
 }
-
-// Global scope support for WhatsApp and Enquiry
-window.openWhatsApp = openWhatsApp;
-window.openWhatsAppGroup = openWhatsAppGroup;
-window.submitEnquiry = submitEnquiry;
-window.openSubscriptionModal = openSubscriptionModal;
-window.closeSubscriptionModal = closeSubscriptionModal;
-window.paySubscription = paySubscription;
 
 async function submitEnquiry(event) {
   event.preventDefault();
@@ -4156,4 +3987,202 @@ async function submitEnquiry(event) {
     console.error('Enquiry Error:', err);
     showNotification('❌ Failed to send enquiry. Please try again.');
   }
+}
+
+  }
+}
+
+// ==================== AUTH UI HANDLERS ====================
+function showLoginTab() {
+    document.getElementById('loginTab').classList.remove('hidden');
+    document.getElementById('signupTab').classList.add('hidden');
+    document.getElementById('btnShowLogin').classList.add('active');
+    document.getElementById('btnShowSignup').classList.remove('active');
+}
+
+function showSignupTab() {
+    document.getElementById('loginTab').classList.add('hidden');
+    document.getElementById('signupTab').classList.remove('hidden');
+    document.getElementById('btnShowLogin').classList.remove('active');
+    document.getElementById('btnShowSignup').classList.add('active');
+}
+
+function selectSignupRole(role) {
+    const farmerFields = document.getElementById('farmerExtraFields');
+    const roleCards = document.querySelectorAll('.role-card-new');
+    
+    // Reset styling
+    roleCards.forEach(card => {
+        card.style.borderColor = '#e2e8f0';
+        card.style.background = 'transparent';
+        card.style.opacity = '0.7';
+    });
+
+    if (role === 'farmer') {
+        farmerFields.classList.remove('hidden');
+        farmerFields.style.animation = 'fadeIn 0.3s';
+        farmerFields.style.display = 'flex';
+        // Style farmer card
+        roleCards[0].style.borderColor = '#10b981';
+        roleCards[0].style.background = '#ecfdf5';
+        roleCards[0].style.opacity = '1';
+    } else {
+        farmerFields.classList.add('hidden');
+        farmerFields.style.display = 'none';
+        // Style buyer card
+        roleCards[1].style.borderColor = '#10b981';
+        roleCards[1].style.background = '#ecfdf5';
+        roleCards[1].style.opacity = '1';
+    }
+}
+
+// ==================== CORE AUTH LOGIC = [FIXED] ====================
+async function handleLoginFormSubmit(event) {
+    event.preventDefault();
+    const email = document.getElementById('loginEmail').value;
+    const pass = document.getElementById('loginPassword').value;
+    const btn = event.target.querySelector('button[type="submit"]');
+
+    try {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Signing In...';
+        
+        await firebase.auth().signInWithEmailAndPassword(email, pass);
+        // Auth state listener handles the rest
+        showNotification('👋 Welcome back!');
+        toggleLoginModal();
+        
+    } catch (err) {
+        console.error('Login error:', err);
+        showNotification('❌ ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = 'Sign In <i class="fa-solid fa-arrow-right"></i>';
+    }
+}
+
+async function handleSignupFormSubmit(event) {
+    event.preventDefault();
+    const name = document.getElementById('signupName').value;
+    const email = document.getElementById('signupEmail').value;
+    const pass = document.getElementById('signupPassword').value;
+    const role = document.querySelector('input[name="role"]:checked')?.value || 'buyer';
+    const location = document.getElementById('signupLocation')?.value || '';
+    const crops = document.getElementById('signupCrops')?.value || '';
+    
+    const btn = event.target.querySelector('button[type="submit"]');
+
+    try {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Creating Account...';
+        
+        const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, pass);
+        const user = userCredential.user;
+        
+        await user.updateProfile({ displayName: name });
+        window.currentUserType = role;
+        
+        // Save extra data via MongoDB API helper instead of direct Firestore
+        const userData = {
+            uid: user.uid,
+            name: name,
+            displayName: name,
+            email: email,
+            userType: role,
+            location: location,
+            crops: crops,
+            verified: role === 'buyer', // Buyers verified by default, farmers need admin approval
+            membershipStatus: role === 'farmer' ? 'Pending' : 'Free',
+            createdAt: new Date().toISOString(),
+            totalSales: 0
+        };
+
+        if (typeof window.addDocument === 'function') {
+            await window.addDocument('users', userData, user.uid);
+        } else {
+            console.warn('addDocument helper not found. Data may not be fully synced to MongoDB.');
+        }
+
+        showNotification('🎉 Account created! Welcome to FarmerHub.');
+        toggleLoginModal();
+    } catch (err) {
+        console.error('Signup error:', err);
+        showNotification('❌ ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '✨ Create Free Account';
+    }
+}
+
+// ==================== FORGOT PASSWORD FLOW ====================
+function showForgotPassword() {
+    document.getElementById('authMainContent').classList.add('hidden');
+    document.getElementById('forgotPasswordContent').classList.remove('hidden');
+}
+
+function hideForgotPassword() {
+    document.getElementById('authMainContent').classList.remove('hidden');
+    document.getElementById('forgotPasswordContent').classList.add('hidden');
+    // Reset steps
+    document.getElementById('forgotStep1').classList.remove('hidden');
+    document.getElementById('forgotStep2').classList.add('hidden');
+}
+
+async function handleForgotPasswordEmail(event) {
+    event.preventDefault();
+    const email = document.getElementById('forgotEmail').value;
+    const btn = event.target.querySelector('button');
+
+    try {
+        btn.disabled = true;
+        btn.innerHTML = '⏳ Sending reset link...';
+        
+        await firebase.auth().sendPasswordResetEmail(email);
+        
+        // Move to step 2
+        document.getElementById('forgotStep1').classList.add('hidden');
+        document.getElementById('forgotStep2').classList.remove('hidden');
+        showNotification('📧 Reset link sent to ' + email);
+    } catch (err) {
+        showNotification('❌ ' + err.message, 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = 'Send Reset Link';
+    }
+}
+
+// ==================== PREVIEW ENHANCEMENT ====================
+function previewEnhancedImages(input) {
+    const grid = document.getElementById('imagePreviewGrid');
+    if (!grid) return;
+    
+    // Clear previous if not appending (usually we replace since input files list is replaced)
+    grid.innerHTML = '';
+    
+    if (input.files && input.files.length > 0) {
+        Array.from(input.files).forEach((file, index) => {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const item = document.createElement('div');
+                item.className = 'preview-item';
+                item.style.animationDelay = (index * 0.1) + 's';
+                item.innerHTML = `
+                    <img src="${e.target.result}" alt="Preview">
+                    <button type="button" class="remove-preview" onclick="removePreviewItem(this, ${index})">✕</button>
+                `;
+                grid.appendChild(item);
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+}
+
+function removePreviewItem(btn, index) {
+    const item = btn.closest('.preview-item');
+    if (item) {
+        item.style.transform = 'scale(0)';
+        setTimeout(() => item.remove(), 200);
+    }
+    // Note: Mutating FileList is hard, usually we just let the user know they can re-upload
+    // or we store files in an array (recommended for production)
 }
